@@ -40,11 +40,12 @@ PLATFORMS = [Platform.TODO]
 
 SERVICE_BON = "bon_verwerken"
 SERVICE_AANBIEDINGEN = "aanbiedingen_verversen"
+SERVICE_COUPONS = "coupons_activeren"
 PANEL_URL = "boodschappen"
 ETEN_URL = "eten"
 KLUSJES_URL = "klusjes"
 STATIC_URL = "/boodschappen_static"
-VERSION = "0.14.1"
+VERSION = "0.16.0"
 
 BON_SCHEMA = vol.Schema(
     {
@@ -95,8 +96,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def _dagelijks(_now=None) -> None:
         await _ververs_aanbiedingen(hass, coordinator, melden=True)
 
-    # elke ochtend om 07:05 (Lidl-week start maandag, Jumbo woensdag); en kort na het opstarten als het lang geleden is
-    entry.async_on_unload(async_track_time_change(hass, _dagelijks, hour=7, minute=5, second=0))
+    # een paar keer per dag (de AI wordt alleen gevraagd als er iets veranderd is); en kort na het opstarten
+    entry.async_on_unload(async_track_time_change(hass, _dagelijks, hour=[0, 7, 10, 13, 16, 19], minute=5, second=0))
     entry.async_on_unload(async_call_later(hass, 120, _opstart_check(hass, coordinator)))
 
     async def _agenda_sync(_now=None) -> None:
@@ -234,7 +235,14 @@ def _register_services(hass: HomeAssistant) -> None:
             res = await _ververs_aanbiedingen(hass, c, melden=True, forceer=bool(call.data.get("forceer", False)))
         return {"aanbiedingen": res.get("aanbiedingen", 0), "nieuw": len(res.get("nieuw", []))}
 
+    async def _coupons(call: ServiceCall) -> ServiceResponse:
+        res = {}
+        for c in _coordinators(hass):
+            res = await c.aanbiedingen.coupons_activeren()
+        return res
+
     hass.services.async_register(DOMAIN, SERVICE_AANBIEDINGEN, _aanb, supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(DOMAIN, SERVICE_COUPONS, _coupons, supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, SERVICE_WEEKVAST, _weekvast, supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, SERVICE_TEKORTEN, _tekorten, supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, SERVICE_BON, _bon, schema=BON_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
@@ -281,7 +289,7 @@ def _notify_mandje(hass: HomeAssistant, m: dict) -> None:
 def _opstart_check(hass: HomeAssistant, c: BoodschappenCoordinator):
     async def _run(_now=None) -> None:
         laatst = (c.state.get("aanbiedingen") or {}).get("bijgewerkt")
-        if not laatst or laatst[:10] != date.today().isoformat():
+        if not laatst or laatst[:10] != date.today().isoformat() or c.aanbiedingen.verouderd():
             await _ververs_aanbiedingen(hass, c, melden=True)
     return _run
 

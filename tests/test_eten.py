@@ -1,3 +1,4 @@
+import json
 import sys
 from datetime import date
 from pathlib import Path
@@ -349,3 +350,10 @@ def test_stel_product_voor():
     recepten = [{"ingredienten": [{"tekst": "1 el mirin", "product_id": 2}]}]
     assert stel_product_voor("2 el mirin", recepten, producten) == 2
     assert stel_product_voor("80g radijsjes", recepten, producten) is None
+
+
+def test_versie_gelijk_aan_manifest():
+    # de versie in __init__ staat in de URL van de schermen; loopt die achter, dan houdt de browser de oude
+    map_ = Path(__file__).resolve().parents[1] / "custom_components" / "boodschappen"
+    versie = json.loads((map_ / "manifest.json").read_text())["version"]
+    assert f'VERSION = "{versie}"' in (map_ / "__init__.py").read_text()

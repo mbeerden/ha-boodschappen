@@ -63,6 +63,7 @@ def payload(c) -> dict[str, Any]:
         "favorieten": {str(k): v for k, v in c.favorites().items()},
         "aanbiedingen": c.aanbiedingen.zichtbaar() if hasattr(c, "aanbiedingen") else [],
         "aanbiedingen_info": {k: (c.state.get("aanbiedingen") or {}).get(k) for k in ("bijgewerkt", "fout")},
+        "coupons": c.aanbiedingen.coupon_stand() if hasattr(c, "aanbiedingen") else {},
     }
 
 
@@ -161,6 +162,14 @@ async def _aanb_ververs(c, msg):
     return res.get("aanbiedingen", 0)
 
 
+async def _aanb_onjuist(c, msg):
+    c.aanbiedingen.onjuist(msg["key"])
+
+
+async def _coupons(c, msg):
+    return await c.aanbiedingen.coupons_activeren(automatisch=bool(msg.get("automatisch")))
+
+
 async def _bon_koppel(c, msg):
     await c.bon.koppel(msg["queue_id"], int(msg["product_id"]), float(msg.get("factor") or 1), bool(msg.get("onthouden", True)))
 
@@ -231,6 +240,8 @@ COMMANDS = [
     ({vol.Required("type"): "boodschappen/product_op", vol.Required("product_id"): int}, _p_op),
     ({vol.Required("type"): "boodschappen/aanbieding_negeer", vol.Required("key"): str}, _aanb_negeer),
     ({vol.Required("type"): "boodschappen/aanbiedingen_ververs"}, _aanb_ververs),
+    ({vol.Required("type"): "boodschappen/aanbieding_onjuist", vol.Required("key"): str}, _aanb_onjuist),
+    ({vol.Required("type"): "boodschappen/coupons_activeren", vol.Optional("automatisch"): bool}, _coupons),
     ({vol.Required("type"): "boodschappen/bon_koppel", vol.Required("queue_id"): str, vol.Required("product_id"): int,
       vol.Optional("factor"): vol.Coerce(float), vol.Optional("onthouden"): bool}, _bon_koppel),
     ({vol.Required("type"): "boodschappen/bon_negeer", vol.Required("queue_id"): str, vol.Optional("onthouden"): bool}, _bon_negeer),

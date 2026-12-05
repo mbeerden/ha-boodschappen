@@ -10,6 +10,7 @@ aanroep per winkel, alleen als de aanbiedingen of je productlijst veranderd zijn
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta
 import hashlib
 import html
@@ -24,6 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import GrocyError
+from .logic import normalize
 
 if TYPE_CHECKING:
     from .coordinator import BoodschappenCoordinator
@@ -33,6 +35,8 @@ _LOGGER = logging.getLogger(__name__)
 JUMBO_URL = "https://www.jumbo.com/aanbiedingen/nu"
 MAX_KANDIDATEN = 120
 MAX_TEKST = 45000
+PER_VRAAG = 80  # aanbiedingen per AI-vraag: kleinere porties geven minder fouten
+REGELVERSIE = 2  # ophogen als ophalen of koppelen verandert: dan wordt alles opnieuw gekoppeld
 
 
 # ----------------------------------------------------------------- pure helpers
@@ -165,11 +169,129 @@ def inslaad_advies(
     return advies, reden
 
 
+def jumbo_uit_nuxt(page: str) -> list[dict]:
+    """Alle aanbiedingen uit de paginagegevens van jumbo.com.
+
+    De zichtbare HTML bevat maar een klein deel (de rest laadt de browser later); de gegevens zelf staan
+    in het script __NUXT_DATA__: een platte lijst waarin objecten met indexnummers naar elkaar verwijzen.
+    """
+    m = re.search(r'<script[^>]*id="__NUXT_DATA__"[^>]*>(.*?)</script>', page or "", re.S)
+    if not m:
+        return []
+    try:
+        plat = json.loads(m.group(1))
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(plat, list):
+        return []
+
+    def waarde(i: Any) -> Any:
+        return plat[i] if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(plat) else None
+
+    def veld(obj: dict, naam: str) -> Any:
+        return waarde(obj.get(naam))
+
+    def lijst(obj: dict, naam: str) -> list:
+        v = veld(obj, naam)
+        if isinstance(v, list) and v and isinstance(v[0], str):  # ["Reactive", i]
+            v = waarde(v[1]) if len(v) > 1 else []
+        return [x for x in (waarde(i) for i in v or []) if isinstance(x, dict)] if isinstance(v, list) else []
+
+    def datum(obj: dict, naam: str) -> str | None:
+        v = veld(obj, naam)
+        iso = veld(v, "iso") if isinstance(v, dict) else None
+        return str(iso)[:10] if iso else None
+
+    def soort(obj: dict) -> str | None:
+        return veld(obj, "__typename") if "__typename" in obj else None
+
+    rubriek: dict[str, str] = {}
+    for obj in plat:
+        if isinstance(obj, dict) and soort(obj) == "PromotionCategoryType":
+            for p in lijst(obj, "promotions"):
+                rubriek.setdefault(str(veld(p, "id")), str(veld(obj, "title") or ""))
+    uit: dict[str, dict] = {}
+    for obj in plat:
+        if not isinstance(obj, dict) or soort(obj) != "Promotion":
+            continue
+        pid, titel = str(veld(obj, "id")), veld(obj, "title")
+        if not titel or pid in uit:
+            continue
+        acties, kanaal = [], None
+        for tag in lijst(obj, "tags"):
+            t = str(veld(tag, "text") or "").strip()
+            if re.search(r"(?i)alleen online", t):
+                kanaal = "alleen online"
+            elif re.search(r"(?i)alleen in de winkel", t):
+                kanaal = "alleen in de winkel"
+            elif t:
+                acties.append(t)
+        actie = ", ".join(acties)
+        uit[pid] = {
+            "key": f"jumbo:{pid}", "titel": str(titel), "omschrijving": veld(obj, "subtitle"), "merk": None,
+            "categorie": rubriek.get(pid) or None, "actie": actie, "prijs": actie_prijs(actie), "oude_prijs": None,
+            "van": datum(obj, "start"), "tot": datum(obj, "end"), "kanaal": kanaal, "soort": "folder",
+        }
+    return list(uit.values())
+
+
+_VEGA = re.compile(r"\b(vega|vegetar|vegan|plantaardig|plant based|beyond meat|vivera|garden gourmet|meatless|tofu|tempe)")
+_VLEES = re.compile(r"\b(kip|rund|gehakt|ham|spek|worst|shoarma|shawarma|schnitzel|burger|hamburger|steak|vlees|chicken|beef|pork)")
+_VRIES = re.compile(r"diepvries|vriesvers|frozen")
+
+
+def variant_klopt(aanbod: dict, product: str) -> bool:
+    """Harde controle bovenop de AI: vers is geen diepvries, vlees is geen vega."""
+    mijn = normalize(product)
+    zijn = normalize(" ".join(str(aanbod.get(k) or "") for k in ("titel", "omschrijving", "categorie", "merk")))
+    if _VRIES.search(str(product).lower()) and not _VRIES.search(zijn):
+        return False
+    if _VEGA.search(mijn):
+        return bool(_VEGA.search(zijn))
+    return not (_VLEES.search(mijn) and _VEGA.search(zijn))
+
+
+def onjuist_sleutel(product_id: int, titel: Any) -> str:
+    return f"{int(product_id)}|{normalize(str(titel or ''))}"
+
+
+def bonprijs(bonnen: list[dict], product_id: int) -> float | None:
+    """Wat je zelf per stuk betaalde (mediaan van de laatste bonregels); betrouwbaarder dan het Grocy-gemiddelde."""
+    prijzen: list[float] = []
+    for b in sorted(bonnen or [], key=lambda x: str(x.get("datum") or ""), reverse=True):
+        for l in b.get("regels") or []:
+            if l.get("product_id") != product_id or l.get("status") == "genegeerd":
+                continue
+            try:
+                aantal = float(l.get("aantal") or 0) * float(l.get("factor") or 1)
+                totaal = float(l.get("totaal") or 0)
+            except (TypeError, ValueError):
+                continue
+            if aantal > 0 and totaal > 0:
+                prijzen.append(totaal / aantal)
+    prijzen = sorted(prijzen[:10])
+    if len(prijzen) < 2:
+        return None
+    n = len(prijzen)
+    return (prijzen[(n - 1) // 2] + prijzen[n // 2]) / 2
+
+
+def telt_als_actie(r: dict, vandaag: str) -> bool:
+    """Telt dit nu als aanbieding (label op de lijst, weekmenu)? Niet-geactiveerde coupons en latere acties niet."""
+    if r.get("voordeel") is False:
+        return False
+    if r.get("soort") == "coupon" and r.get("geactiveerd") is False:
+        return False
+    return not (r.get("van") and str(r["van"])[:10] > vandaag)
+
+
 REGELS = (
     "Let op: titels kunnen Engels zijn. Ook de variant moet kloppen: vers en diepvries zijn verschillend, "
     "rookworst is geen rookvlees, jonge kaas is geen (extra) belegen/oude kaas of cheddar/smeltkaas, "
     "kipfilet is geen kipdrumstick. Vage verzamelacties ('diverse wijnen', 'zomerwijnen', 'various') krijgen "
     "hoogstens zeker 0.5, tenzij mijn product er duidelijk onder valt. "
+    "Vlees is nooit een vegaproduct en andersom; schouderham of achterham is geen rookvlees; "
+    "gebruik de rubriek om vers en diepvries te onderscheiden. Twijfel je over de productsoort: weglaten. "
 )
 
 
@@ -177,7 +299,7 @@ def match_prompt(winkel: str, aanbod: list[dict] | None, tekst: str | None, prod
     prod = "\n".join(f"{p['id']}: {p['name']}" for p in producten)
     if aanbod is not None:
         bron = "\n".join(
-            f"{a['key']}: {a.get('titel')}{(' - ' + a['omschrijving']) if a.get('omschrijving') else ''} | {a.get('merk') or ''} | {a.get('actie') or ''} | prijs {a.get('prijs') or '-'}"
+            f"{a['key']}: {a.get('titel')}{(' - ' + a['omschrijving']) if a.get('omschrijving') else ''} | {a.get('merk') or ''} | {a.get('actie') or ''} | prijs {a.get('prijs') or '-'}{(' | rubriek ' + a['categorie']) if a.get('categorie') else ''}"
             for a in aanbod
         )
         taak = (
@@ -202,6 +324,8 @@ class Aanbiedingen:
     def __init__(self, coordinator: "BoodschappenCoordinator") -> None:
         self.c = coordinator
         self.hass = coordinator.hass
+        self._bezig: asyncio.Lock | None = None
+        self._coupons_ts = 0.0
 
     @property
     def state(self) -> dict:
@@ -237,7 +361,8 @@ class Aanbiedingen:
                         "tot": o.get("end_date") or o.get("end_validity_date") or o.get("endValidityDate") or o.get("expiration_date"),
                         "soort": soort, "verpakking": o.get("packaging"),
                         "omschrijving": o.get("description") if soort == "coupon" else None,
-                        "geactiveerd": o.get("activated") if soort == "coupon" else None,
+                        "geactiveerd": bool(o.get("activated")) if soort == "coupon" else None,
+                        "speciaal": bool(o.get("is_special")) if soort == "coupon" else None,
                     })
         # dubbele (zelfde titel+periode) eruit
         uniek: dict[str, dict] = {}
@@ -245,7 +370,7 @@ class Aanbiedingen:
             uniek.setdefault(f"{o['titel']}|{o['van']}|{o['soort']}", o)
         return list(uniek.values())
 
-    async def _jumbo_tekst(self) -> str:
+    async def _jumbo_pagina(self) -> str:
         session = async_get_clientsession(self.hass)
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36",
@@ -253,7 +378,7 @@ class Aanbiedingen:
         }
         async with session.get(JUMBO_URL, headers=headers, timeout=30) as resp:
             resp.raise_for_status()
-            return html_naar_tekst(await resp.text())
+            return await resp.text()
 
     # --- kandidaten en AI ----------------------------------------------------
     def _kandidaten(self) -> list[dict]:
@@ -299,28 +424,51 @@ class Aanbiedingen:
 
     # --- hoofdroutine ----------------------------------------------------
     async def ververs(self, forceer: bool = False) -> dict:
+        if self._bezig is None:
+            self._bezig = asyncio.Lock()
+        async with self._bezig:
+            return await self._ververs(forceer)
+
+    def verouderd(self) -> bool:
+        return self.state.get("versie") != REGELVERSIE
+
+    async def _koppel(self, winkel: str, aanbod: list[dict], producten: list[dict]) -> list[dict]:
+        """Laat de AI aanbiedingen aan producten koppelen en controleer de uitkomst."""
+        per_key = {o["key"]: o for o in aanbod}
+        namen = {p["id"]: p["name"] for p in producten}
+        regels = []
+        for i in range(0, len(aanbod), PER_VRAAG):
+            matches = await self._vraag_ai(match_prompt(winkel, aanbod[i : i + PER_VRAAG], None, producten)) or []
+            for m in matches if isinstance(matches, list) else []:
+                o = per_key.get(str(m.get("key")))
+                pid = _pid(m)
+                if o and pid in namen and float(m.get("zeker") or 0) >= 0.6 and self._mag(o, pid, namen[pid]):
+                    regels.append({**o, "product_id": pid, "zeker": float(m.get("zeker") or 0)})
+        return regels
+
+    def _mag(self, aanbod: dict, product_id: int, product: str) -> bool:
+        return variant_klopt(aanbod, product) and onjuist_sleutel(product_id, aanbod.get("titel")) not in self.state.get("onjuist", [])
+
+    async def _ververs(self, forceer: bool) -> dict:
         st = self.state
         producten = self._kandidaten()
-        prod_hash = hashlib.sha1(json.dumps(producten, sort_keys=True).encode()).hexdigest()[:12]
+        prod_hash = hashlib.sha1(json.dumps([REGELVERSIE, producten], sort_keys=True).encode()).hexdigest()[:12]
         nieuw: list[dict] = []
-        behouden = {r["winkel"]: [] for r in st["resultaat"]}
+        behouden: dict[str, list[dict]] = {}
         for r in st["resultaat"]:
-            behouden[r["winkel"]].append(r)
+            behouden.setdefault(r["winkel"], []).append(r)
+
+        def vingerafdruk(aanbod: list[dict]) -> str:
+            kaal = sorted(({k: v for k, v in o.items() if k != "geactiveerd"} for o in aanbod), key=lambda o: o["key"])
+            return hashlib.sha1(json.dumps(kaal, sort_keys=True, default=str).encode()).hexdigest()[:12] + prod_hash
 
         # Lidl
         lidl = self._lidl_bron()
         if lidl:
-            h = hashlib.sha1(json.dumps(lidl, sort_keys=True, default=str).encode()).hexdigest()[:12] + prod_hash
+            h = vingerafdruk(lidl)
             if forceer or st["hash"].get("Lidl") != h:
                 try:
-                    matches = await self._vraag_ai(match_prompt("Lidl", lidl, None, producten)) or []
-                    per_key = {o["key"]: o for o in lidl}
-                    regels = []
-                    for m in matches if isinstance(matches, list) else []:
-                        o = per_key.get(str(m.get("key")))
-                        if o and _pid(m) and float(m.get("zeker") or 0) >= 0.6:
-                            regels.append({**o, "product_id": _pid(m), "zeker": float(m.get("zeker") or 0)})
-                    behouden["Lidl"] = await self._verrijk("Lidl", regels)
+                    behouden["Lidl"] = await self._verrijk("Lidl", await self._koppel("Lidl", lidl, producten))
                     st["hash"]["Lidl"] = h
                     st["fout"].pop("Lidl", None)
                 except Exception as err:  # noqa: BLE001 - bron mag de rest niet breken
@@ -329,22 +477,34 @@ class Aanbiedingen:
 
         # Jumbo
         try:
-            tekst = await self._jumbo_tekst()
-            h = hashlib.sha1(tekst.encode()).hexdigest()[:12] + prod_hash
-            if forceer or st["hash"].get("Jumbo") != h:
-                matches = await self._vraag_ai(match_prompt("Jumbo", None, tekst, producten)) or []
-                regels = []
-                for m in matches if isinstance(matches, list) else []:
-                    if _pid(m) and float(m.get("zeker") or 0) >= 0.6 and m.get("titel"):
-                        regels.append({
-                            "key": f"jumbo:{m['titel']}|{m.get('geldig_tot')}"[:80], "titel": m["titel"], "merk": None,
-                            "actie": m.get("actie"), "prijs": euro(m.get("prijs")), "oude_prijs": None,
-                            "van": None, "tot": m.get("geldig_tot"), "soort": "folder",
-                            "product_id": _pid(m), "zeker": float(m.get("zeker") or 0),
-                        })
-                behouden["Jumbo"] = await self._verrijk("Jumbo", regels)
-                st["hash"]["Jumbo"] = h
-            st["fout"].pop("Jumbo", None)
+            pagina = await self._jumbo_pagina()
+            aanbod = jumbo_uit_nuxt(pagina)
+            if aanbod:
+                h = vingerafdruk(aanbod)
+                if forceer or st["hash"].get("Jumbo") != h:
+                    behouden["Jumbo"] = await self._verrijk("Jumbo", await self._koppel("Jumbo", aanbod, producten))
+                    st["hash"]["Jumbo"] = h
+                st["fout"].pop("Jumbo", None)
+            else:
+                # terugval: alleen de zichtbare tekst (onvolledig), en dat ook laten zien
+                tekst = html_naar_tekst(pagina)
+                h = hashlib.sha1(tekst.encode()).hexdigest()[:12] + prod_hash
+                if forceer or st["hash"].get("Jumbo") != h:
+                    namen = {p["id"]: p["name"] for p in producten}
+                    matches = await self._vraag_ai(match_prompt("Jumbo", None, tekst, producten)) or []
+                    regels = []
+                    for m in matches if isinstance(matches, list) else []:
+                        pid = _pid(m)
+                        if pid in namen and float(m.get("zeker") or 0) >= 0.6 and m.get("titel") and self._mag(m, pid, namen[pid]):
+                            regels.append({
+                                "key": f"jumbo:{m['titel']}|{m.get('geldig_tot')}"[:80], "titel": m["titel"], "merk": None,
+                                "actie": m.get("actie"), "prijs": euro(m.get("prijs")), "oude_prijs": None,
+                                "van": None, "tot": m.get("geldig_tot"), "soort": "folder",
+                                "product_id": pid, "zeker": float(m.get("zeker") or 0),
+                            })
+                    behouden["Jumbo"] = await self._verrijk("Jumbo", regels)
+                    st["hash"]["Jumbo"] = h
+                st["fout"]["Jumbo"] = "De Jumbo-pagina is veranderd: maar een deel van de aanbiedingen gelezen"
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Jumbo-aanbiedingen ophalen/koppelen mislukt: %s", err)
             st["fout"]["Jumbo"] = str(err)
@@ -353,6 +513,8 @@ class Aanbiedingen:
         alles = [r for lst in behouden.values() for r in lst if not r.get("tot") or str(r["tot"])[:10] >= vandaag]
         st["resultaat"] = alles
         st["bijgewerkt"] = datetime.now().isoformat(timespec="minutes")
+        if not st["fout"]:
+            st["versie"] = REGELVERSIE
         st["genegeerd"] = [g for g in st["genegeerd"] if any(r["key"] == g for r in alles)]
         for r in alles:
             if r["key"] not in st["gemeld"] and r.get("voordeel") is not False:
@@ -389,7 +551,8 @@ class Aanbiedingen:
                 mag_invriezen=str(p.get("should_not_be_frozen", 0)) in ("0", "False", "false"),
                 actie=str(r.get("actie") or ""),
             )
-            normaal = _num(info.get("avg_price")) or _num(info.get("last_price"))
+            eigen = bonprijs(self.c.state.get("bonnen", []), pid)
+            normaal = _num(eigen) or _num(info.get("avg_price")) or _num(info.get("last_price"))
             if r.get("prijs") is None:
                 r = {**r, "prijs": actie_prijs(r.get("actie"))}
             pct = korting_pct(r.get("actie"))
@@ -405,6 +568,8 @@ class Aanbiedingen:
                                  if m.get("product_id") == pid] or [1]))
             if per_stuk is not None and stuks > 1:
                 per_stuk = per_stuk / stuks
+            if re.search(r"(?i)\bper\s+(\d+\s*)?(gram|kilo|kg)\b", str(r.get("actie") or "")):
+                per_stuk = None  # gewichtsprijs is niet met een stukprijs te vergelijken
             goed = voordeel(normaal, per_stuk) if r.get("soort") != "coupon" else True
             if goed is False:
                 advies = gewoon  # geen voordeel: niet inslaan
@@ -430,13 +595,84 @@ class Aanbiedingen:
             self.state["genegeerd"].append(key)
         self.c.save()
 
+    def onjuist(self, key: str) -> None:
+        """'Klopt niet': deze aanbieding nooit meer aan dit product koppelen."""
+        lijst = self.state.setdefault("onjuist", [])
+        for r in self.state["resultaat"]:
+            if r["key"] == key:
+                sleutel = onjuist_sleutel(r["product_id"], r.get("titel"))
+                if sleutel not in lijst:
+                    lijst.append(sleutel)
+        del lijst[:-500]
+        self.c.save()
+
     def zichtbaar(self) -> list[dict]:
         st = self.state
+        vandaag = date.today().isoformat()
         op_lijst = {(i.list_id, i.product_id) for i in self.c.data.items if i.product_id and not i.done}
-        return [
-            {**r, "op_lijst": (r.get("list_id"), r["product_id"]) in op_lijst}
-            for r in st["resultaat"] if r["key"] not in st["genegeerd"]
-        ]
+        coupons = {o["key"]: o for o in self._coupons()}
+        uit = []
+        for r in st["resultaat"]:
+            if r["key"] in st["genegeerd"] or (r.get("tot") and str(r["tot"])[:10] < vandaag):
+                continue
+            if r.get("product") and not self._mag(r, r["product_id"], r["product"]):
+                continue
+            r = {**r, "op_lijst": (r.get("list_id"), r["product_id"]) in op_lijst}
+            if r.get("soort") == "coupon" and r["key"] in coupons:  # activeren zie je meteen
+                r.update(geactiveerd=coupons[r["key"]]["geactiveerd"], speciaal=coupons[r["key"]]["speciaal"])
+            if r.get("van") and r.get("soort") != "coupon":
+                r["soort"] = "volgende week" if str(r["van"])[:10] > vandaag else "folder"
+            r["telt"] = telt_als_actie(r, vandaag)
+            uit.append(r)
+        return uit
+
+    # --- Lidl Plus-coupons ---------------------------------------------------
+    def _coupons(self) -> list[dict]:
+        try:
+            return [o for o in self._lidl_bron() if o["soort"] == "coupon"]
+        except Exception:  # noqa: BLE001 - zonder Home Assistant-register (tests) of lidl-integratie
+            return []
+
+    def _activeerknop(self) -> str | None:
+        try:
+            reg = er.async_get(self.hass)
+            return next((e.entity_id for e in reg.entities.values()
+                         if e.platform == "lidl" and e.entity_id.startswith("button.")
+                         and (str(getattr(e, "unique_id", "")).endswith("_activate_coupons")
+                              or ("activate" in e.entity_id and "coupon" in e.entity_id))), None)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def coupon_stand(self) -> dict:
+        vandaag = date.today().isoformat()
+        geldig = [o for o in self._coupons()
+                  if (not o.get("tot") or str(o["tot"])[:10] >= vandaag) and (not o.get("van") or str(o["van"])[:10] <= vandaag)]
+        open_ = [o for o in geldig if not o["geactiveerd"]]
+        return {"kan": self._activeerknop() is not None, "geactiveerd": len(geldig) - len(open_),
+                "te_activeren": len([o for o in open_ if not o["speciaal"]]),
+                "zelf_kiezen": len([o for o in open_ if o["speciaal"]])}
+
+    async def coupons_activeren(self, automatisch: bool = False, wachten: float = 20.0) -> dict:
+        """Alle gewone Lidl Plus-coupons activeren via de knop van de lidl-integratie.
+
+        Speciale keuzecoupons slaat die integratie over; die kies je zelf in de Lidl-app.
+        """
+        voor = self.coupon_stand()
+        knop = self._activeerknop()
+        if not knop:
+            if automatisch:
+                return {**voor, "nieuw": 0}
+            raise ValueError("Geen knop 'coupons activeren' van de Lidl-integratie gevonden (is Lidl Plus gekoppeld?)")
+        if not voor["te_activeren"] or (automatisch and time.monotonic() - self._coupons_ts < 1800 and self._coupons_ts):
+            return {**voor, "nieuw": 0}
+        self._coupons_ts = time.monotonic()
+        await self.hass.services.async_call("button", "press", {"entity_id": knop}, blocking=True)
+        eind = time.monotonic() + wachten
+        na = self.coupon_stand()
+        while na["te_activeren"] >= voor["te_activeren"] and time.monotonic() < eind:
+            await asyncio.sleep(1)  # de lidl-integratie ververst haar sensoren even later
+            na = self.coupon_stand()
+        return {**na, "nieuw": max(0, na["geactiveerd"] - voor["geactiveerd"])}
 
 
 def _pid(m: dict) -> int | None:

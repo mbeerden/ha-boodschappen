@@ -319,7 +319,7 @@ class BoodschappenPanel extends HTMLElement {
       grp.items.push(i);
     }
     this._actieOp = new Map(
-      (this.data.aanbiedingen || []).filter((a) => a.list_id === lid && a.voordeel !== false).map((a) => [a.product_id, a])
+      (this.data.aanbiedingen || []).filter((a) => a.list_id === lid && a.telt !== false && a.voordeel !== false).map((a) => [a.product_id, a])
     );
     let html = "";
     if (!todo.length) {
@@ -336,7 +336,9 @@ class BoodschappenPanel extends HTMLElement {
         )
         .join("")}<li class="stop eind"><h2><span>Kassa</span></h2></li></ol>`;
     }
-    if (this.winkel) return html;
+    this._couponsBijWinkelen();
+    if (this.winkel) return this._couponBalk(lid) + html;
+    html += this._couponBalk(lid);
     html += this._aanbiedingen(lid);
     html += `<div class="acties">
         <button data-act="weekvast">Vaste verse boodschappen toevoegen</button>
@@ -547,10 +549,53 @@ class BoodschappenPanel extends HTMLElement {
     this._toon(n ? `${n} ${n === 1 ? "product" : "producten"} in de voorraad geboekt` : "Niets geboekt; de prijzen zijn wel bijgewerkt");
   }
 
+  _isLidl(lid) {
+    return norm((this.data?.lists || []).find((l) => l.id === lid)?.name || "").includes("lidl");
+  }
+
+  _couponBalk(lid) {
+    const c = this.data.coupons || {};
+    if (!this._isLidl(lid) || !c.kan || !(c.te_activeren || c.zelf_kiezen)) return "";
+    return `<div class="coupons">
+      <span>🎟 ${c.te_activeren ? `<b>${c.te_activeren}</b> coupons nog niet geactiveerd` : "Gewone coupons zijn geactiveerd"}${
+        c.zelf_kiezen ? ` <small>· ${c.zelf_kiezen} keuzecoupons kies je zelf in de Lidl-app</small>` : ""}</span>
+      ${c.te_activeren ? `<button class="primary klein" data-act="coupons">Activeer</button>` : ""}
+    </div>`;
+  }
+
+  // bewust niet via _do: activeren duurt even en je moet intussen gewoon kunnen afvinken
+  async _couponsActiveren(automatisch) {
+    if (this._couponBezig) return;
+    this._couponBezig = true;
+    if (!automatisch) this._toon("Coupons activeren…");
+    try {
+      const res = (await this._hass.callWS({ type: "boodschappen/coupons_activeren", automatisch }))?.resultaat;
+      if (res?.nieuw) this._toon(`${res.nieuw} Lidl-coupons geactiveerd`);
+      else if (!automatisch) this._toon(res?.te_activeren ? "Gevraagd, maar Lidl meldt nog niets nieuws" : "Alle gewone coupons zijn al geactiveerd");
+    } catch (e) {
+      this._toon(`Coupons activeren lukte niet: ${e.message || "onbekende fout"}`);
+    }
+    this._couponBezig = false;
+    this._poll();
+  }
+
+  // in de winkel (winkelmodus op de Lidl-lijst) de coupons vanzelf activeren
+  _couponsBijWinkelen() {
+    const lid = Number(this.tab);
+    const c = this.data?.coupons;
+    if (!this.winkel || !c?.kan || !c.te_activeren || !this._isLidl(lid)) return;
+    if (this._couponTs && Date.now() - this._couponTs < 30 * 60000) return;
+    this._couponTs = Date.now();
+    setTimeout(() => this._couponsActiveren(true), 0);
+  }
+
   _aanbiedingen(lid) {
     const alle = (this.data.aanbiedingen || []).filter((a) => a.list_id === lid);
-    if (!alle.length) return "";
-    const goed = alle.filter((a) => a.voordeel !== false);
+    const info = this.data.aanbiedingen_info || {};
+    if (!alle.length && !this._isLidl(lid) && !norm((this.data.lists || []).find((l) => l.id === lid)?.name || "").includes("jumbo")) return "";
+    const nietActief = (a) => a.soort === "coupon" && a.geactiveerd === false;
+    const goed = alle.filter((a) => a.voordeel !== false && !nietActief(a));
+    const bonnen = alle.filter((a) => a.voordeel !== false && nietActief(a));
     const mat = alle.filter((a) => a.voordeel === false);
     const datum = (d) => {
       if (!d) return "";
@@ -559,9 +604,10 @@ class BoodschappenPanel extends HTMLElement {
     };
     const rij = (a) => {
       const geenVoordeel = a.voordeel === false;
-      const prijs = a.prijs != null ? euro(a.prijs) : "";
+      const alGenoemd = a.prijs != null && String(a.actie || "").includes(Number(a.prijs).toFixed(2).replace(".", ","));
+      const prijs = a.prijs != null && !alGenoemd ? euro(a.prijs) : "";
       const wanneer = a.soort === "volgende week" && a.van ? `vanaf ${datum(a.van)}` : a.tot ? `t/m ${datum(a.tot)}` : "";
-      const soort = a.soort === "coupon" ? `coupon${a.geactiveerd === false ? " (activeer in app)" : ""}` : a.soort === "volgende week" ? "volgende week" : "";
+      const soort = a.soort === "coupon" ? `coupon${a.geactiveerd === false ? (a.speciaal ? " (kies zelf in de app)" : " (nog niet geactiveerd)") : ""}` : a.soort === "volgende week" ? "volgende week" : a.kanaal || "";
       const meer = !geenVoordeel && Number(a.advies) > Number(a.gewoon);
       const extra = [soort, wanneer, a.normale_prijs != null ? `normaal ${euro(a.normale_prijs)}` : ""].filter(Boolean).join(" · ");
       return `<li class="deal ${geenVoordeel ? "mat" : ""}">
@@ -573,15 +619,19 @@ class BoodschappenPanel extends HTMLElement {
           ${a.op_lijst ? `<span class="op-lijst">✓ op lijst</span>` : `
             ${meer ? `<button class="primary klein" data-act="dealadd" data-pid="${a.product_id}" data-amount="${a.advies}" title="Inslaan">Inslaan ${fmtNum(a.advies)}</button>` : ""}
             <button class="sec-btn klein" data-act="dealadd" data-pid="${a.product_id}" data-amount="${a.gewoon}">+${fmtNum(a.gewoon)}</button>`}
+          <button class="link fout-koppeling" data-act="dealfout" data-key="${esc(a.key)}" aria-label="Klopt niet: ${esc(a.titel || "")} is geen ${esc(a.product)}" title="Deze koppeling nooit meer tonen">Klopt niet</button>
           <button class="link x" data-act="dealnee" data-key="${esc(a.key)}" aria-label="Niet nu: ${esc(a.product)}" title="Niet nu">×</button>
         </div>
       </li>`;
     };
     const open = this.dealsOpen;
-    const kopTekst = goed.length ? `Aanbiedingen <b>${goed.length}</b>` : `Aanbiedingen <span class="zacht">geen voordeel</span>`;
+    const kopTekst = goed.length ? `Aanbiedingen <b>${goed.length}</b>` : `Aanbiedingen <span class="zacht">${alle.length ? "geen voordeel" : "niets gevonden"}</span>`;
     let body = "";
     if (open) {
-      body = `<ul>${goed.map(rij).join("")}${this.dealsAlles ? mat.map(rij).join("") : ""}</ul>`;
+      const fouten = Object.entries(info.fout || {}).map(([w, f]) => `<p class="deal-info fout-tekst">⚠ ${esc(w)}: ${esc(f)}</p>`).join("");
+      const tijd = info.bijgewerkt ? new Date(info.bijgewerkt).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "nog nooit";
+      body = `<p class="deal-info">Bijgewerkt: ${esc(tijd)} <button class="link" data-act="dealsververs">Nu verversen</button></p>${fouten}<ul>${goed.map(rij).join("")}${this.dealsAlles ? mat.map(rij).join("") : ""}</ul>`;
+      if (bonnen.length) body += `<h3 class="deal-kopje">Coupons die nog niet geactiveerd zijn</h3><ul>${bonnen.map(rij).join("")}</ul>`;
       if (mat.length)
         body += `<button class="link meer" data-act="dealsalles">${this.dealsAlles ? "Verberg" : "Toon"} ${mat.length} zonder voordeel</button>`;
     }
@@ -1150,6 +1200,12 @@ class BoodschappenPanel extends HTMLElement {
         return this._do({ type: "boodschappen/item_amount", item_id: id, amount: Number(b.dataset.amount) - 1 });
       case "dealadd":
         return this._do({ type: "boodschappen/item_add", list_id: Number(this.tab), product_id: Number(b.dataset.pid), amount: Number(b.dataset.amount) || 1 });
+      case "dealfout":
+        return this._do({ type: "boodschappen/aanbieding_onjuist", key: b.dataset.key });
+      case "dealsververs":
+        return this._do({ type: "boodschappen/aanbiedingen_ververs" });
+      case "coupons":
+        return this._couponsActiveren(false);
       case "dealnee":
         return this._do({ type: "boodschappen/aanbieding_negeer", key: b.dataset.key });
       case "favadd":
@@ -1461,6 +1517,11 @@ button.info svg { display: block; margin: 0 auto; }
 .deal.mat { opacity: .55; }
 .deal.mat .deal-actie { color: var(--secondary-text-color); }
 .deals .meer { padding: 10px 4px; font-size: 13px; }
+.deals .fout-koppeling { font-size: 12px; color: var(--secondary-text-color); }
+.deal-info { margin: 0 4px 6px; font-size: 12px; color: var(--secondary-text-color); }
+.deal-info.fout-tekst { color: var(--error-color, #c62828); }
+.deal-kopje { margin: 14px 4px 4px; font-size: 13px; }
+.coupons { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--rand); border-radius: 12px; font-size: 14px; }
 .tag-actie { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 8px; background: var(--route); color: #fff; vertical-align: 2px; }
 .op-lijst { font-size: 13px; color: var(--success-color, #2e7d32); font-weight: 500; }
 

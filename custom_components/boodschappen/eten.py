@@ -1049,7 +1049,7 @@ class Eten:
             lijst = aanb.zichtbaar()
         except Exception:  # noqa: BLE001 - aanbiedingen zijn een extraatje
             return {}
-        return {int(a["product_id"]): a for a in lijst if a.get("product_id") and a.get("voordeel") is not False}
+        return {int(a["product_id"]): a for a in lijst if a.get("product_id") and a.get("telt", a.get("voordeel") is not False)}
 
     def _recepten_compact(self) -> list[dict]:
         gem = gemiddelden(self.s["beoordelingen"])

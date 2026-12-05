@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sys
 from pathlib import Path
 
@@ -513,9 +514,9 @@ def test_aanbiedingen_ververs(monkeypatch):
     c.hass = hass
     monkeypatch.setattr(aanb.er, "async_get", lambda h: _Reg(["sensor.lidl_offers"]))
 
-    async def jumbo_tekst(self):
+    async def jumbo_pagina(self):
         return "Alle Jumbo koffiebonen\n2e halve prijs\nwo 30 sep t/m di 6 okt"
-    monkeypatch.setattr(aanb.Aanbiedingen, "_jumbo_tekst", jumbo_tekst)
+    monkeypatch.setattr(aanb.Aanbiedingen, "_jumbo_pagina", jumbo_pagina)
 
     async def api_get(path):
         if path.startswith("/stock/products/"):
@@ -582,3 +583,84 @@ def test_overslaan_onthoudt_niets():
     # volgende keer weer gewoon in de wachtrij
     run(c.bon.verwerk("Lidl", None, "s2", [{"bon": "SPEELGOED TREIN", "product": "Trein", "aantal": 1, "totaal": 12.99}]))
     assert len(c.state["queue"]) == 1
+
+
+def _nuxt(promoties, rubrieken):
+    """Kleine nagemaakte __NUXT_DATA__: platte lijst met verwijzingen op index."""
+    plat = []
+
+    def voeg(v):
+        i = len(plat)
+        plat.append(None)
+        if isinstance(v, dict):
+            plat[i] = {k: voeg(x) for k, x in v.items()}
+        elif isinstance(v, list):
+            plat[i] = [voeg(x) for x in v]
+        else:
+            plat[i] = v
+        return i
+
+    voeg({"promoties": promoties, "rubrieken": [{"__typename": "PromotionCategoryType", "title": t, "promotions": p} for t, p in rubrieken]})
+    return f'<html><script type="application/json" id="__NUXT_DATA__">{json.dumps(plat)}</script></html>'
+
+
+def _promo(pid, titel, tags, sub="", eind="2099-12-08"):
+    return {"__typename": "Promotion", "id": pid, "title": titel, "subtitle": sub, "tags": [{"text": t} for t in tags],
+            "start": {"iso": "2026-12-02T00:01:00+01:00"}, "end": {"iso": f"{eind}T23:59:59+01:00"}}
+
+
+def test_jumbo_uit_paginagegevens():
+    p1, p2 = _promo("1", "Frambozen", ["voor 2,49"], "Bak 150 gram"), _promo("2", "Broccoli", ["voor 1,19", "Alleen online"])
+    uit = {o["titel"]: o for o in aanb.jumbo_uit_nuxt(_nuxt([p1, p2], [("Aardappelen, groente en fruit", [p1])]))}
+    assert uit["Frambozen"]["categorie"] == "Aardappelen, groente en fruit" and uit["Frambozen"]["prijs"] == 2.49
+    assert uit["Broccoli"]["kanaal"] == "alleen online" and uit["Broccoli"]["actie"] == "voor 1,19"
+    assert uit["Broccoli"]["tot"] == "2099-12-08" and len(uit) == 2
+    assert aanb.jumbo_uit_nuxt("<html>geen gegevens</html>") == []
+
+
+def test_variant_klopt():
+    vers = {"titel": "Frambozen", "categorie": "Aardappelen, groente en fruit"}
+    assert not aanb.variant_klopt(vers, "Frambozen (diepvries)") and aanb.variant_klopt(vers, "Frambozen")
+    assert aanb.variant_klopt({"titel": "Frambozen", "categorie": "Diepvries"}, "Frambozen (diepvries)")
+    assert not aanb.variant_klopt({"titel": "Shawarma"}, "Vega shoarma")
+    assert aanb.variant_klopt({"titel": "Beyond Meat vleesvervangers"}, "Vega hamburgers")
+    assert not aanb.variant_klopt({"titel": "Crispy Vegan Chicken Schnitzel"}, "Kipschnitzel")
+    assert aanb.variant_klopt({"titel": "Champignons"}, "Champignons")
+
+
+def test_bonprijs_en_telt():
+    bonnen = [{"datum": f"2026-11-0{i}", "regels": [{"product_id": 70, "aantal": 2, "factor": 6, "totaal": t}]}
+              for i, t in ((1, 2.86), (2, 2.86), (3, 3.78))]
+    assert round(aanb.bonprijs(bonnen, 70), 3) == 0.238 and aanb.bonprijs(bonnen[:1], 70) is None
+    assert not aanb.telt_als_actie({"soort": "coupon", "geactiveerd": False, "voordeel": True}, "2026-12-05")
+    assert aanb.telt_als_actie({"soort": "coupon", "geactiveerd": True, "voordeel": True}, "2026-12-05")
+    assert not aanb.telt_als_actie({"soort": "folder", "van": "2026-12-07"}, "2026-12-05")
+
+
+def test_coupons_activeren(monkeypatch):
+    c = make_coordinator([])
+    coupons = [{"id": "a", "title": "Wortels", "activated": False, "end_date": "2099-01-01"},
+               {"id": "b", "title": "Taart", "activated": False, "is_special": True, "end_date": "2099-01-01"}]
+    states = {"sensor.lidl_coupons": _State({"coupons": coupons})}
+    gedrukt = []
+
+    class Diensten:
+        async def async_call(self, domain, service, data, blocking=False, return_response=False):
+            gedrukt.append((domain, service, data["entity_id"]))
+            coupons[0]["activated"] = True
+
+    class FakeHass:
+        pass
+    hass = FakeHass()
+    hass.states, hass.services = _States(states), Diensten()
+    c.hass = hass
+    monkeypatch.setattr(aanb.er, "async_get", lambda h: _Reg(["sensor.lidl_coupons", "button.lidl_activate_all_coupons"]))
+    a = aanb.Aanbiedingen(c)
+    assert a.coupon_stand() == {"kan": True, "geactiveerd": 0, "te_activeren": 1, "zelf_kiezen": 1}
+    res = run(a.coupons_activeren(automatisch=True, wachten=0))
+    assert res["nieuw"] == 1 and gedrukt == [("button", "press", "button.lidl_activate_all_coupons")]
+    run(a.coupons_activeren(wachten=0))   # niets meer te doen: niet nog eens drukken
+    assert len(gedrukt) == 1
+    a.state["resultaat"] = [{"key": "k", "winkel": "Lidl", "product_id": 3, "product": "Pasta", "titel": "Taart", "list_id": 1}]
+    a.onjuist("k")
+    assert a.zichtbaar() == []
