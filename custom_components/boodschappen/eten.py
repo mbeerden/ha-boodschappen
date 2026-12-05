@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 
 from .aanbiedingen import html_naar_tekst, parse_json
 from . import bronindex as bix
+from .logic import kern_ingredient, stel_product_voor
 from .api import GrocyError
 from .bronnen import (
     SITEMAP_PADEN,
@@ -1519,7 +1520,7 @@ class Eten:
         self.s["dagopties"].pop(str(datum)[:10], None)
         self.save()
 
-    async def dag_inplannen(self, datum: str, keuze: dict, aanwezig: list[str] | None, stuur) -> dict:
+    async def dag_inplannen(self, datum: str, keuze: dict, aanwezig: list[str] | None, stuur, lijst: bool = True) -> dict:
         """Eén dag plannen en de boodschappen direct op de lijst zetten.
 
         keuze: {soort: 'recept', recept_id} | {soort: 'link', url, bron} | {soort: 'vriezer'|'anders'|'niet'}.
@@ -1569,6 +1570,11 @@ class Eten:
                                        "boodschappen": True, "geen": False}, sync=False)
         item["aanwezig"] = aanwezig
         stuur({"soort": "stap", "id": "plan", "status": "klaar", "tekst": f"Gepland: {item['titel']} ({item['porties']} porties)"})
+        if not lijst:  # eerst het controlescherm: daar kiest de gebruiker wat op de lijst komt
+            self.s["dagopties"].pop(datum, None)
+            self.save()
+            return {"plan_id": item["id"], "titel": item["titel"], "recept_id": rid, "controle": True,
+                    "toegevoegd": [], "in_huis": [], "los": []}
         stuur({"soort": "stap", "id": "lijst", "status": "bezig", "tekst": "Boodschappen op de lijst zetten…"})
         res = await self._lijst_voor_plan(item)
         n = len(res["toegevoegd"])
@@ -1630,37 +1636,92 @@ class Eten:
 
     # --- benodigde producten: eerst tonen, dan pas op de lijst --------------
     async def benodigd_overzicht(self, plan_ids: list[str]) -> dict:
-        items = [p for p in self.s["planning"] if p["id"] in plan_ids and p["datum"] >= date.today().isoformat()]
+        vandaag = date.today().isoformat()
+        items = [p for p in self.s["planning"] if p["id"] in plan_ids and p["datum"] >= vandaag]
+        ids = {p["id"] for p in items}
+        andere = [p for p in self.s["planning"] if p["id"] not in ids]
         nodig = benodigd(items, self.s["recepten"])
         voorraad, _bijna = await self._voorraad()
+        gereserveerd = reserveringen(andere, vandaag)
+        # wat andere maaltijden op de lijst zetten, is niet voor deze maaltijd
+        voor_andere: dict[int, float] = {}
+        for p in andere:
+            if p["datum"] >= vandaag:
+                for r in p.get("lijst") or []:
+                    voor_andere[int(r["product_id"])] = voor_andere.get(int(r["product_id"]), 0.0) + float(r["aantal"])
         await self.c.async_refresh()
         d = self.c.data
         acties = self._acties()
-        rijen = []
-        for pid, n in nodig.items():
-            if pid not in d.products:
-                continue
+
+        def rij(pid: int, aantal: float, voor: list[str], basis: bool) -> dict:
             lid = d.list_for_product(pid)
             al = sum(i.amount for i in d.items if i.product_id == pid and not i.done)
-            in_huis = voorraad.get(pid, 0.0)
-            tekort = n["aantal"] - in_huis - al
-            rijen.append({
+            al = max(0.0, al - voor_andere.get(pid, 0.0))
+            in_huis = max(0.0, voorraad.get(pid, 0.0) - gereserveerd.get(pid, 0.0))
+            tekort = aantal - in_huis - al
+            return {
                 "product_id": pid, "naam": d.products[pid]["name"], "list_id": lid,
-                "winkel": d.lists.get(lid, {}).get("name", "?"), "nodig": n["aantal"], "in_huis": in_huis,
-                "op_lijst": al, "toevoegen": float(max(0, math.ceil(tekort - 1e-9))), "voor": n["voor"],
-                "actie": (acties.get(pid) or {}).get("actie"),
-            })
-        rijen.sort(key=lambda r: (r["winkel"], r["naam"].lower()))
-        los = []
+                "winkel": d.lists.get(lid, {}).get("name", "?"), "nodig": aantal, "in_huis": in_huis,
+                "op_lijst": al, "toevoegen": 0.0 if basis else float(max(0, math.ceil(tekort - 1e-9))), "voor": voor,
+                "actie": (acties.get(pid) or {}).get("actie"), "basis": basis,
+            }
+
+        rijen = [rij(pid, n["aantal"], n["voor"], False) for pid, n in nodig.items() if pid in d.products]
+        los, vast = [], {}
+        producten = list(d.products.values())
+        recepten = list(self.s["recepten"].values())
         for it in items:
             r = self.s["recepten"].get(it.get("recept_id") or "")
             if not r or not it.get("boodschappen", True):
                 continue
-            for ing in r.get("ingredienten") or []:
-                if not ing.get("product_id") and not ing.get("basis"):
-                    los.append({"tekst": ing["tekst"], "voor": r["naam"]})
+            for index, ing in enumerate(r.get("ingredienten") or []):
+                pid = ing.get("product_id")
+                if ing.get("basis"):
+                    if pid and int(pid) in d.products and int(pid) not in nodig:
+                        v = vast.setdefault(int(pid), [])
+                        if r["naam"] not in v:
+                            v.append(r["naam"])
+                elif not pid:
+                    voorstel = stel_product_voor(ing["tekst"], recepten, producten)
+                    kern = kern_ingredient(ing["tekst"])
+                    los.append({"tekst": ing["tekst"], "voor": r["naam"], "recept_id": r["id"], "index": index,
+                                "voorstel": {"product_id": voorstel, "naam": d.products[voorstel]["name"]} if voorstel else None,
+                                "nieuwe_naam": kern[:1].upper() + kern[1:]})
+        rijen += [rij(pid, 1.0, voor, True) for pid, voor in vast.items()]
+        rijen.sort(key=lambda r: (r["winkel"], r["naam"].lower()))
         return {"plan_ids": [p["id"] for p in items], "rijen": rijen, "los": los,
-                "lijsten": [{"id": lid, "name": l["name"]} for lid, l in sorted(d.lists.items())]}
+                "lijsten": [{"id": lid, "name": l["name"]} for lid, l in sorted(d.lists.items())],
+                "groepen": [{"id": gid, "name": g["name"]} for gid, g in sorted(d.groups.items(), key=lambda x: x[1]["name"])],
+                "winkels": self.c.producten.winkels()}
+
+    def _ingredient(self, recept_id: str, index: int, tekst: str) -> dict:
+        r = self.s["recepten"].get(recept_id)
+        ingr = (r or {}).get("ingredienten") or []
+        if not 0 <= index < len(ingr) or ingr[index].get("tekst") != tekst:
+            raise ValueError("Het recept is intussen gewijzigd; open het overzicht opnieuw")
+        return ingr[index]
+
+    def ingredient_koppelen(self, recept_id: str, index: int, tekst: str, product_id: int | None = None,
+                            basis: bool = False) -> None:
+        """Eén receptregel koppelen aan een Grocy-product, of markeren als 'altijd in huis'."""
+        ing = self._ingredient(recept_id, index, tekst)
+        if basis:
+            ing["basis"] = True
+        elif product_id and int(product_id) in self.c.data.products:
+            ing["product_id"] = int(product_id)
+        else:
+            raise ValueError("Kies een bestaand Grocy-product")
+        self.s["recepten"][recept_id]["bijgewerkt"] = datetime.now().isoformat(timespec="minutes")
+        self.save()
+
+    async def ingredient_nieuw_product(self, recept_id: str, index: int, tekst: str, naam: str,
+                                       group_id: int | None, winkel_id: int | None) -> int:
+        """Nieuw Grocy-product aanmaken en aan deze receptregel koppelen (nog niet op de lijst)."""
+        self._ingredient(recept_id, index, tekst)
+        pid = await self.c.producten.maak(naam, group_id, winkel_id)
+        await self.c.async_refresh()
+        self.ingredient_koppelen(recept_id, index, tekst, pid)
+        return pid
 
     async def lijst_toevoegen(self, plan_ids: list[str], regels: list[dict], los: list[dict]) -> int:
         """Gekozen producten (met aantallen) op de lijst van hun winkel zetten."""
@@ -1669,23 +1730,61 @@ class Eten:
         titels = {p["id"]: p.get("titel") for p in self.s["planning"]}
         notitie = ("recept: " + ", ".join(t for pid, t in titels.items() if pid in plan_ids and t))[:120]
         n = 0
+        gezet = []
         for r in regels:
             pid, aantal = int(r["product_id"]), float(r.get("aantal") or 0)
             if aantal <= 0 or pid not in d.products:
                 continue
-            await self.c.add_product(int(r.get("list_id") or d.list_for_product(pid)), pid, aantal, notitie)
+            lid = int(r.get("list_id") or d.list_for_product(pid))
+            await self.c.add_product(lid, pid, aantal, notitie)
+            gezet.append({"list_id": lid, "product_id": pid, "aantal": aantal})
             n += 1
         for x in los:
             if str(x.get("tekst") or "").strip():
                 lid = int(x.get("list_id") or min(d.lists))
                 await self.c.api.add_list_item(lid, None, 1, str(x["tekst"]).strip()[:120])
                 n += 1
-        for p in self.s["planning"]:
-            if p["id"] in plan_ids:
-                p["op_lijst"] = True
+        items = sorted((p for p in self.s["planning"] if p["id"] in plan_ids), key=lambda p: p["datum"])
+        await self._onthoud_per_maaltijd(items, gezet)
+        for p in items:
+            p["op_lijst"] = True
         self.save()
         await self.c.async_refresh()
         return n
+
+    async def _onthoud_per_maaltijd(self, items: list[dict], gezet: list[dict]) -> None:
+        """Per maaltijd bewaren wat die op de lijst zette en uit de voorraad gebruikt (voor wisselen/verwijderen)."""
+        if not items:
+            return
+        voorraad, _bijna = await self._voorraad()
+        ids = {p["id"] for p in items}
+        gereserveerd = reserveringen([p for p in self.s["planning"] if p["id"] not in ids], date.today().isoformat())
+        nodig = {p["id"]: {pid: x["aantal"] for pid, x in benodigd([p], self.s["recepten"]).items()} for p in items}
+        regels: dict[str, list[dict]] = {p["id"]: [] for p in items}
+        rest = {(r["list_id"], r["product_id"]): 0.0 for r in gezet}
+        for r in gezet:
+            rest[(r["list_id"], r["product_id"])] += r["aantal"]
+        for p in items:
+            uit_v, _kopen = verdeel(nodig[p["id"]], voorraad, gereserveerd)
+            p["uit_voorraad"] = {str(pid): x for pid, x in uit_v.items()}
+            for pid, x in uit_v.items():
+                gereserveerd[pid] = gereserveerd.get(pid, 0.0) + x
+            for (lid, pid), over in rest.items():
+                deel = min(over, math.ceil(nodig[p["id"]].get(pid, 0.0) - uit_v.get(pid, 0.0) - 1e-9))
+                if deel > 0:
+                    regels[p["id"]].append({"list_id": lid, "product_id": pid, "aantal": float(deel)})
+                    rest[(lid, pid)] -= deel
+        # extra gekozen aantallen horen bij de laatste maaltijd die het product gebruikt
+        for (lid, pid), over in rest.items():
+            if over > 0:
+                p = next((p for p in reversed(items) if pid in nodig[p["id"]]), items[-1])
+                al = next((x for x in regels[p["id"]] if (x["list_id"], x["product_id"]) == (lid, pid)), None)
+                if al:
+                    al["aantal"] += over
+                else:
+                    regels[p["id"]].append({"list_id": lid, "product_id": pid, "aantal": over})
+        for p in items:
+            p["lijst"] = (p.get("lijst") or []) + regels[p["id"]]
 
     # --- feedback (👍 wel lekker, ⚡ lekker snel, 👎 niet lekker, 🕒 teveel werk) ----
     def feedback(self, recept_id: str | None, titel: str | None, soort: str, aan: bool) -> None:

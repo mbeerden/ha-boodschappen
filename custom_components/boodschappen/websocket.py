@@ -330,14 +330,14 @@ async def _e_dag_opties(e, msg, stuur):
 
 
 async def _e_dag_inplannen(e, msg, stuur):
-    return await e.dag_inplannen(msg["datum"], msg["keuze"], msg.get("aanwezig"), stuur)
+    return await e.dag_inplannen(msg["datum"], msg["keuze"], msg.get("aanwezig"), stuur, bool(msg.get("lijst", True)))
 
 
 ETEN_STREAMS = [
     ({vol.Required("type"): "boodschappen/eten_dag_opties", vol.Required("datum"): str, vol.Optional("filters"): dict,
       vol.Optional("aanwezig"): vol.Any(None, [str])}, _e_dag_opties, True),
     ({vol.Required("type"): "boodschappen/eten_dag_inplannen", vol.Required("datum"): str, vol.Required("keuze"): dict,
-      vol.Optional("aanwezig"): vol.Any(None, [str])}, _e_dag_inplannen, False),
+      vol.Optional("lijst"): bool, vol.Optional("aanwezig"): vol.Any(None, [str])}, _e_dag_inplannen, False),
 ]
 
 
@@ -411,6 +411,17 @@ async def _e_benodigd(e, msg):
 
 async def _e_lijst_toevoegen(e, msg):
     return await e.lijst_toevoegen(msg["plan_ids"], msg.get("regels") or [], msg.get("los") or [])
+
+
+async def _e_ingredient(e, msg):
+    e.ingredient_koppelen(msg["recept_id"], msg["index"], msg["tekst"], msg.get("product_id"), bool(msg.get("basis")))
+    return await e.benodigd_overzicht(msg["plan_ids"])
+
+
+async def _e_ingredient_nieuw(e, msg):
+    await e.ingredient_nieuw_product(msg["recept_id"], msg["index"], msg["tekst"], msg["naam"],
+                                     msg.get("group_id"), msg.get("winkel_id"))
+    return await e.benodigd_overzicht(msg["plan_ids"])
 
 
 async def _e_feedback(e, msg):
@@ -514,6 +525,12 @@ ETEN_COMMANDS = [
     ({vol.Required("type"): "boodschappen/eten_voorstel_dag", vol.Required("datum"): str,
       vol.Optional("wens"): vol.Any(None, str)}, _e_voorstel_dag, False),
     ({vol.Required("type"): "boodschappen/eten_benodigd", vol.Required("plan_ids"): [str]}, _e_benodigd, False),
+    ({vol.Required("type"): "boodschappen/eten_ingredient", vol.Required("plan_ids"): [str], vol.Required("recept_id"): str,
+      vol.Required("index"): int, vol.Required("tekst"): str, vol.Optional("product_id"): vol.Any(None, int),
+      vol.Optional("basis"): bool}, _e_ingredient, False),
+    ({vol.Required("type"): "boodschappen/eten_ingredient_nieuw", vol.Required("plan_ids"): [str], vol.Required("recept_id"): str,
+      vol.Required("index"): int, vol.Required("tekst"): str, vol.Required("naam"): str,
+      vol.Optional("group_id"): vol.Any(None, int), vol.Optional("winkel_id"): vol.Any(None, int)}, _e_ingredient_nieuw, False),
     ({vol.Required("type"): "boodschappen/eten_lijst_toevoegen", vol.Required("plan_ids"): [str],
       vol.Optional("regels"): [dict], vol.Optional("los"): [dict]}, _e_lijst_toevoegen, False),
     ({vol.Required("type"): "boodschappen/eten_feedback", vol.Optional("recept_id"): vol.Any(None, str),

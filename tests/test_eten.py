@@ -4,6 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from custom_components.boodschappen.logic import kern_ingredient, stel_product_voor  # noqa: E402
+
 from custom_components.boodschappen.eten import (  # noqa: E402
     benodigd,
     event_beschrijving,
@@ -329,3 +331,21 @@ def test_vreemde_taal_en_opsommingstekens():
     assert r["stappen"] == ["Fry.", "Season."] and not r.get("vertaald_uit")
     r = verrijk_toepassen(basis, {"ingredienten": [{"tekst": "1 ui"}, {"tekst": "zout"}], "stappen": ["Bak.", "Kruid."]}, vertaald=True)
     assert r["stappen"] == ["Bak.", "Kruid."] and r["vertaald_uit"] == "en"
+
+
+def test_kern_ingredient():
+    assert kern_ingredient("10g basilicumblaadjes") == "basilicum"
+    assert kern_ingredient("2 el verse munt, fijngehakt") == "munt"
+    assert kern_ingredient("1 knoflookteentje") == "knoflook"
+    assert kern_ingredient("2 teentjes knoflook") == "knoflook"
+    assert kern_ingredient("1 ananas (rijp)") == "ananas"
+    assert kern_ingredient("pak choi") == "pak choi"
+    assert kern_ingredient("1 el sesamzaad") == "sesamzaad"
+
+
+def test_stel_product_voor():
+    producten = [{"id": 1, "name": "Basilicum"}, {"id": 2, "name": "Mirin saus"}]
+    assert stel_product_voor("10g basilicumblaadjes", [], producten) == 1
+    recepten = [{"ingredienten": [{"tekst": "1 el mirin", "product_id": 2}]}]
+    assert stel_product_voor("2 el mirin", recepten, producten) == 2
+    assert stel_product_voor("80g radijsjes", recepten, producten) is None

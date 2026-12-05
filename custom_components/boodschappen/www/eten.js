@@ -319,9 +319,10 @@ class EtenPanel extends HTMLElement {
           </button>
           <div class="mknoppen">
             ${r ? `<button class="sec-btn" data-act="koken" data-id="${r.id}">Koken</button>` : ""}
+            ${r && ds >= vandaag && p.boodschappen !== false ? `<button class="sec-btn" data-act="boodschappen" data-id="${p.id}">🛒 Boodschappen</button>` : ""}
             <button class="sec-btn" data-act="plan" data-datum="${ds}">Wijzig</button>
           </div>
-        </div>${ds >= vandaag ? this._suggestie(ds) || this._aanpasBlok(ds, p.id) : ""}${beoordeel}`;
+        </div>${ds >= vandaag && p.boodschappen !== false && r && !p.op_lijst ? `<p class="hint">Boodschappen staan nog niet op de lijst.</p>` : ""}${ds >= vandaag ? this._suggestie(ds) || this._aanpasBlok(ds, p.id) : ""}${beoordeel}`;
     }
     let html = "";
     for (const e of ex) {
@@ -634,7 +635,7 @@ class EtenPanel extends HTMLElement {
 
   // ------------------------------------------------------------------ dag voor dag plannen
   // Per dag: wie eet mee, vinkjes (voorraad, snel, aanbieding), bronnen, wens → Gemini geeft 3 opties (met
-  // meekijkvenster) → "Plan in" zet het in planning en agenda en de producten direct op de lijst.
+  // meekijkvenster) → "Plan in" zet het in planning en agenda en opent het controlescherm voor de boodschappen.
   async _dagStart(datum = null) {
     const vandaag = iso(new Date());
     let van = datum || (iso(this.week) > vandaag ? iso(this.week) : vandaag);
@@ -724,7 +725,8 @@ class EtenPanel extends HTMLElement {
     if (p && !res) {
       const r = p.recept_id ? this.recept(p.recept_id) : null;
       html += `<div class="dgepland"><span>Gepland: <b>${esc(p.titel)}</b>${p.op_lijst && p.lijst?.length ? ` <small class="zacht">· boodschappen staan op de lijst</small>` : ""}</span>
-        ${r ? `<button class="link" data-act="dagrecept" data-id="${r.id}">Recept</button>` : ""}</div>
+        ${r ? `<button class="link" data-act="dagrecept" data-id="${r.id}">Recept</button>` : ""}
+        ${r && datum >= iso(new Date()) && p.boodschappen !== false ? `<button class="link" data-act="boodschappen" data-id="${p.id}">🛒 Boodschappen</button>` : ""}</div>
         <p class="hint">Kies hieronder iets anders om het te vervangen. Wat dit gerecht op de lijst zette, gaat er dan weer af.</p>`;
     }
     html += `<div class="segment" role="group" aria-label="Soort dag">${SOORT.map(
@@ -914,15 +916,16 @@ class EtenPanel extends HTMLElement {
   async _dagInplannen(keuze) {
     const datum = this.dp.sel;
     const { st } = this._dagState(datum);
-    const res = await this._stream({ type: "boodschappen/eten_dag_inplannen", datum, keuze, aanwezig: st.aanwezig }, datum, "plannen");
+    const res = await this._stream({ type: "boodschappen/eten_dag_inplannen", datum, keuze, aanwezig: st.aanwezig, lijst: false }, datum, "plannen");
     if (res && typeof res === "object") {
+      if (res.controle) return this._openBenodigd([res.plan_id], `Gepland: ${res.titel}.`, this.view);
       this.dp.res[datum] = res;
       this._render();
     }
   }
 
   // ------------------------------------------------------------------ benodigde producten
-  async _openBenodigd(planIds, terugMelding = "") {
+  async _openBenodigd(planIds, terugMelding = "", terugNaar = null) {
     if (!planIds?.length) {
       this.view = null;
       this.melding = terugMelding;
@@ -930,29 +933,41 @@ class EtenPanel extends HTMLElement {
     }
     const res = await this._do({ type: "boodschappen/eten_benodigd", plan_ids: planIds }, "Benodigde producten berekenen…");
     if (!res || typeof res !== "object") return;
-    this.bn = {
-      plan_ids: res.plan_ids,
-      melding: terugMelding,
-      lijsten: res.lijsten || [],
-      rijen: res.rijen.map((r) => ({ ...r, aantal: r.toevoegen || 1, sel: r.toevoegen > 0 })),
-      los: res.los.map((x) => ({ ...x, sel: false, list_id: (res.lijsten[0] || {}).id })),
-      genoegOpen: false,
-    };
+    this.bn = { melding: terugMelding, terugNaar, genoegOpen: false, vastOpen: false, open: null, rijen: [], los: [] };
+    this._bnLaad(res);
     this.view = { soort: "benodigd" };
     this._scrollTop = true;
     this._render();
+  }
+
+  // nieuw overzicht overnemen; eigen keuzes (vinkjes, aantallen) blijven staan
+  _bnLaad(res) {
+    const b = this.bn;
+    const oud = new Map(b.rijen.map((r) => [r.product_id, r]));
+    const oudLos = new Map(b.los.map((x) => [`${x.recept_id}:${x.index}`, x]));
+    Object.assign(b, { plan_ids: res.plan_ids, lijsten: res.lijsten || [], groepen: res.groepen || [], winkels: res.winkels || [] });
+    b.rijen = res.rijen.map((r) => {
+      const o = oud.get(r.product_id);
+      const gewijzigd = o && (o.nodig !== r.nodig || o.basis !== r.basis);
+      return { ...r, aantal: o && !gewijzigd ? o.aantal : r.toevoegen || 1, sel: o && !gewijzigd ? o.sel : r.toevoegen > 0 };
+    });
+    b.los = res.los.map((x) => {
+      const o = oudLos.get(`${x.recept_id}:${x.index}`);
+      return { ...x, sel: o ? o.sel : false, list_id: o ? o.list_id : (res.lijsten[0] || {}).id };
+    });
   }
 
   _benodigdView() {
     const b = this.bn;
     if (!b) return `<button class="terug" data-act="terug">‹ Terug</button>`;
     const nodig = b.rijen.filter((r) => r.toevoegen > 0);
-    const genoeg = b.rijen.filter((r) => r.toevoegen <= 0);
+    const genoeg = b.rijen.filter((r) => r.toevoegen <= 0 && !r.basis);
+    const vast = b.rijen.filter((r) => r.basis);
     const winkels = [...new Set(nodig.map((r) => r.winkel))];
     const rij = (r) => {
       const idx = b.rijen.indexOf(r);
-      const info = [`nodig ${fmtNum(r.nodig)}`, r.in_huis ? `in huis ${fmtNum(r.in_huis)}` : "", r.op_lijst ? `al op lijst ${fmtNum(r.op_lijst)}` : ""]
-        .filter(Boolean).join(" · ");
+      const info = [r.basis ? "standaard in huis" : `nodig ${fmtNum(r.nodig)}`, r.in_huis ? `in huis ${fmtNum(r.in_huis)}` : "",
+        r.op_lijst ? `al op lijst ${fmtNum(r.op_lijst)}` : ""].filter(Boolean).join(" · ");
       return `<li class="bnrij ${r.sel ? "" : "uit"}">
         <label class="bnkies"><input type="checkbox" data-bn="${idx}" ${r.sel ? "checked" : ""}>
           <span class="txt"><span class="t">${esc(r.naam)}${r.actie ? ` <span class="lab actie">🏷 ${esc(r.actie)}</span>` : ""}</span>
@@ -963,32 +978,99 @@ class EtenPanel extends HTMLElement {
       </li>`;
     };
     const n = b.rijen.filter((r) => r.sel).length + b.los.filter((x) => x.sel).length;
-    let html = `<h2 class="kop2">Benodigde producten</h2>
+    let html = `<h2 class="kop2">Boodschappen controleren</h2>
       ${b.melding ? `<p class="melding">${esc(b.melding)}</p>` : ""}
-      <p class="hint">Dit is nog niet op de lijst gezet. Pas aan wat nodig is en tik dan op Toevoegen.</p>`;
+      <p class="hint">Dit staat nog niet op de lijst. Vink aan wat nodig is en tik dan op Toevoegen.</p>`;
     if (!nodig.length && !b.los.length) html += `<p class="leeg">Alles is al in huis of staat al op de lijst.</p>`;
+    if (b.los.length) {
+      html += `<h3 class="bnwinkel">⚠ Niet gekoppeld (${b.los.length})</h3><ul class="bnlijst">${b.los.map((x, i) => this._bnLosRij(x, i)).join("")}</ul>`;
+    }
     for (const w of winkels) {
       html += `<h3 class="bnwinkel">${esc(w)}</h3><ul class="bnlijst">${nodig.filter((r) => r.winkel === w).map(rij).join("")}</ul>`;
     }
-    if (b.los.length) {
-      html += `<h3 class="bnwinkel">Niet gekoppeld aan Grocy</h3><ul class="bnlijst">${b.los
-        .map((x, i) => `<li class="bnrij ${x.sel ? "" : "uit"}">
-          <label class="bnkies"><input type="checkbox" data-bnlos="${i}" ${x.sel ? "checked" : ""}>
-            <span class="txt"><span class="t">${esc(x.tekst)}</span><small>voor ${esc(x.voor)}</small></span></label>
-          <select data-bnlijst="${i}" aria-label="Lijst">${b.lijsten.map((l) => `<option value="${l.id}" ${l.id === x.list_id ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
-        </li>`)
-        .join("")}</ul>`;
-    }
-    if (genoeg.length) {
-      html += `<section class="genoeg ${b.genoegOpen ? "open" : ""}">
-        <button class="kop" data-act="genoeg" aria-expanded="${b.genoegOpen}">Al in huis of op de lijst <b>${genoeg.length}</b></button>
-        ${b.genoegOpen ? `<ul class="bnlijst">${genoeg.map(rij).join("")}</ul>` : ""}</section>`;
-    }
+    const klap = (titel, rijen, open, act) => rijen.length
+      ? `<section class="genoeg ${open ? "open" : ""}">
+        <button class="kop" data-act="${act}" aria-expanded="${open}">${titel} <b>${rijen.length}</b></button>
+        ${open ? `<ul class="bnlijst">${rijen.map(rij).join("")}</ul>` : ""}</section>`
+      : "";
+    html += klap("Al in huis of op de lijst", genoeg, b.genoegOpen, "genoeg");
+    html += klap("Standaard in huis", vast, b.vastOpen, "bnvast");
     html += `<div class="plakbalk">
         <button class="sec-btn" data-act="bnoverslaan">Overslaan</button><span class="vul"></span>
         <button class="primary" data-act="bntoevoegen" ${n ? "" : "disabled"}>Voeg toe aan boodschappenlijsten (${n})</button>
       </div>`;
     return html;
+  }
+
+  _bnLosRij(x, i) {
+    const b = this.bn;
+    const o = b.open && b.open.i === i ? b.open : null;
+    const keuze = (lijst, gekozen, leeg) => `<option value="">${leeg}</option>` +
+      lijst.map((l) => `<option value="${l.id}" ${l.id === Number(gekozen) ? "selected" : ""}>${esc(l.name)}</option>`).join("");
+    let form = "";
+    if (o?.soort === "zoek") {
+      form = `<div class="bnform">
+        <label class="veld"><span>Grocy-product</span><input class="bn-zoek" list="bn-producten" data-bnveld="zoek" value="${esc(o.zoek)}" placeholder="Typ om te zoeken" autocomplete="off"></label>
+        <datalist id="bn-producten">${(this.d.producten || []).map((p) => `<option value="${esc(p.name)}"></option>`).join("")}</datalist>
+        <div class="knoppen klein"><button class="primary" data-act="bnkoppelzoek" data-i="${i}">Koppel</button>
+          <button class="link" data-act="bndicht">Annuleren</button></div></div>`;
+    } else if (o?.soort === "nieuw") {
+      form = `<div class="bnform">
+        <label class="veld"><span>Naam</span><input data-bnveld="naam" value="${esc(o.naam)}"></label>
+        <label class="veld"><span>Vak (looproute)</span><select data-bnveld="group_id">${keuze(b.groepen, o.group_id, "— geen vak —")}</select></label>
+        <label class="veld"><span>Winkel</span><select data-bnveld="winkel_id">${keuze(b.winkels, o.winkel_id, "— geen winkel —")}</select></label>
+        <div class="knoppen klein"><button class="primary" data-act="bnmaak" data-i="${i}">Aanmaken en koppelen</button>
+          <button class="link" data-act="bndicht">Annuleren</button></div></div>`;
+    }
+    return `<li class="bnrij bnlos">
+      <span class="txt"><span class="t">${esc(x.tekst)}</span><small>voor ${esc(x.voor)}</small></span>
+      <div class="knoppen klein">
+        ${x.voorstel ? `<button class="primary" data-act="bnvoorstel" data-i="${i}">Koppel aan ${esc(x.voorstel.naam)}</button>` : ""}
+        <button class="sec-btn" data-act="bnzoek" data-i="${i}">Zoek product</button>
+        <button class="sec-btn" data-act="bnnieuw" data-i="${i}">Nieuw product</button>
+        <button class="sec-btn" data-act="bnhuis" data-i="${i}">Altijd in huis</button>
+      </div>
+      ${form}
+      <div class="bntekst"><label class="check"><input type="checkbox" data-bnlos="${i}" ${x.sel ? "checked" : ""}> Als losse tekst op de lijst</label>
+        <select data-bnlijst="${i}" aria-label="Lijst">${b.lijsten.map((l) => `<option value="${l.id}" ${l.id === x.list_id ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></div>
+    </li>`;
+  }
+
+  async _bnNieuw(i) {
+    const x = this.bn.los[i];
+    const o = { i, soort: "nieuw", naam: x.nieuwe_naam || x.tekst, group_id: "", winkel_id: this.bn.winkels[0]?.id || "" };
+    this.bn.open = o;
+    this._render();
+    try {
+      // vak en winkel laten voorstellen; wat de gebruiker intussen zelf koos blijft staan
+      const res = (await this._hass.callWS({ type: "boodschappen/product_raden", naam: o.naam })).resultaat;
+      if (this.bn?.open !== o || !res) return;
+      if (!o.aangepast?.group_id && res.group_id) o.group_id = res.group_id;
+      if (!o.aangepast?.winkel_id && res.winkel_id) o.winkel_id = res.winkel_id;
+      this._render();
+    } catch (_) {
+      /* zonder voorstel kiest de gebruiker zelf */
+    }
+  }
+
+  async _bnKoppel(i, extra, type = "boodschappen/eten_ingredient") {
+    const b = this.bn;
+    const x = b.los[i];
+    const res = await this._do({ type, plan_ids: b.plan_ids, recept_id: x.recept_id, index: x.index, tekst: x.tekst, ...extra }, "Koppelen…");
+    if (!res || typeof res !== "object" || this.bn !== b) return;
+    b.open = null;
+    this._bnLaad(res);
+    this._render();
+  }
+
+  _bnKlaar(melding) {
+    const terug = this.bn?.terugNaar || null;
+    this.bn = null;
+    this.view = terug;
+    this.live = null;
+    this.melding = melding;
+    this._scrollTop = true;
+    this._render();
   }
 
   async _bnToevoegen() {
@@ -997,11 +1079,7 @@ class EtenPanel extends HTMLElement {
     const los = b.los.filter((x) => x.sel).map((x) => ({ tekst: x.tekst, list_id: Number(x.list_id) }));
     const n = await this._do({ type: "boodschappen/eten_lijst_toevoegen", plan_ids: b.plan_ids, regels, los }, "Op de boodschappenlijsten zetten…");
     if (n === null || this.err) return;
-    this.bn = null;
-    this.view = null;
-    this.melding = `${n} ${n === 1 ? "product" : "producten"} op de boodschappenlijsten gezet.`;
-    this._scrollTop = true;
-    this._render();
+    this._bnKlaar(`${b.melding ? `${b.melding} ` : ""}${n} ${n === 1 ? "product" : "producten"} op de boodschappenlijsten gezet.`);
   }
 
   // ------------------------------------------------------------------ recepten
@@ -1544,6 +1622,11 @@ class EtenPanel extends HTMLElement {
 
   // ------------------------------------------------------------------ events
   _input(e) {
+    const veld = e.target.dataset?.bnveld;
+    if (veld && this.bn?.open) {
+      this.bn.open[veld] = e.target.value;
+      (this.bn.open.aangepast ||= {})[veld] = true;
+    }
     if (e.target.classList?.contains("raanpas-wens") && this.raanpas) this.raanpas.wens = e.target.value;
     if (e.target.id === "ont-vraag" && this.ont) this.ont.vraag = e.target.value;
     if (e.target.id === "dag-wens" && this.dp?.sel) this._dagState(this.dp.sel).st.wens = e.target.value;
@@ -1812,11 +1895,43 @@ class EtenPanel extends HTMLElement {
         this.bn.genoegOpen = !this.bn.genoegOpen;
         return this._render();
       case "bnoverslaan":
-        this.melding = this.bn?.melding ? `${this.bn.melding} Niets op de boodschappenlijst gezet.` : "Niets op de boodschappenlijst gezet.";
-        this.bn = null;
-        this.view = null;
-        this._scrollTop = true;
+        return this._bnKlaar(this.bn?.melding ? `${this.bn.melding} Niets op de boodschappenlijst gezet.` : "Niets op de boodschappenlijst gezet.");
+      case "boodschappen":
+        return this._openBenodigd([b.dataset.id], "", this.view);
+      case "bnvast":
+        this.bn.vastOpen = !this.bn.vastOpen;
         return this._render();
+      case "bnvoorstel":
+        return this._bnKoppel(Number(b.dataset.i), { product_id: this.bn.los[Number(b.dataset.i)].voorstel.product_id });
+      case "bnhuis":
+        return this._bnKoppel(Number(b.dataset.i), { basis: true });
+      case "bnzoek":
+        this.bn.open = { i: Number(b.dataset.i), soort: "zoek", zoek: "" };
+        this._render();
+        return root.querySelector(".bn-zoek")?.focus();
+      case "bnnieuw":
+        return this._bnNieuw(Number(b.dataset.i));
+      case "bndicht":
+        this.bn.open = null;
+        return this._render();
+      case "bnkoppelzoek": {
+        const p = (this.d.producten || []).find((x) => norm(x.name) === norm(this.bn.open?.zoek).trim());
+        if (!p) {
+          this.err = "Kies een product uit de lijst, of maak een nieuw product aan.";
+          return this._render();
+        }
+        this.err = "";
+        return this._bnKoppel(Number(b.dataset.i), { product_id: p.id });
+      }
+      case "bnmaak": {
+        const o = this.bn.open;
+        if (!o?.naam?.trim()) {
+          this.err = "Geef het product een naam.";
+          return this._render();
+        }
+        return this._bnKoppel(Number(b.dataset.i), { naam: o.naam.trim(), group_id: Number(o.group_id) || null,
+          winkel_id: Number(o.winkel_id) || null }, "boodschappen/eten_ingredient_nieuw");
+      }
       case "bntoevoegen":
         return this._bnToevoegen();
       case "persnieuw":
@@ -2504,6 +2619,11 @@ header h1 { font-size: 20px; font-weight: 400; margin: 0 0 0 8px; flex: 1; }
 .kokennav { display: flex; gap: 12px; margin-top: 16px; }
 .kokennav button { flex: 1; }
 /* voorstel: keuzestap, opties, benodigd, instellingen */
+.bnrij.bnlos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.bnlos .txt { display: flex; flex-direction: column; }
+.bnlos .knoppen { flex-wrap: wrap; margin-top: 0; justify-content: flex-start; }
+.bnform { display: grid; gap: 8px; }
+.bntekst { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
 .primary.breed { width: 100%; }
 .plakbalk { position: sticky; bottom: -96px; margin: 16px -12px -96px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
   display: flex; gap: 8px; align-items: center; background: var(--card-background-color); border-top: 1px solid var(--rand); z-index: 2; }

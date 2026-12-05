@@ -60,6 +60,19 @@ class Producten:
                     return lid
         return min(self.d.lists) if self.d.lists else 1
 
+    async def maak(self, naam: str, group_id: int | None, winkel_id: int | None) -> int:
+        """Alleen het product in Grocy aanmaken (of het bestaande met deze naam teruggeven)."""
+        naam = (naam or "").strip()
+        if not naam:
+            raise ValueError("Geef het product een naam")
+        bestaand = next((p for p in self.d.products.values() if normalize(p["name"]) == normalize(naam)), None)
+        if bestaand:
+            return int(bestaand["id"])
+        template = next((p for p in self.d.products.values()
+                         if group_id and p.get("product_group_id") and int(p["product_group_id"]) == int(group_id)), None)
+        template = template or next(iter(self.d.products.values()), {})
+        return await self.c.api.create_product(naam, group_id, winkel_id, template)
+
     # --- nieuw product -----------------------------------------------------
     async def raden(self, naam: str) -> dict:
         """Vak en winkel voorstellen voor een nieuw product (AI-taak; zonder AI: geen voorstel)."""
@@ -88,17 +101,7 @@ class Producten:
     async def nieuw(self, naam: str, group_id: int | None, winkel_id: int | None, amount: float = 1,
                     item_id: int | None = None) -> int:
         """Product in Grocy aanmaken en op de lijst van zijn winkel zetten (een los tekst-item wordt vervangen)."""
-        naam = (naam or "").strip()
-        if not naam:
-            raise ValueError("Geef het product een naam")
-        bestaand = next((p for p in self.d.products.values() if normalize(p["name"]) == normalize(naam)), None)
-        if bestaand:
-            pid = int(bestaand["id"])
-        else:
-            template = next((p for p in self.d.products.values()
-                             if group_id and p.get("product_group_id") and int(p["product_group_id"]) == int(group_id)), None)
-            template = template or next(iter(self.d.products.values()), {})
-            pid = await self.c.api.create_product(naam, group_id, winkel_id, template)
+        pid = await self.maak(naam, group_id, winkel_id)
         in_mandje = None
         if item_id:
             oud = next((i for i in self.d.items if i.id == int(item_id)), None)

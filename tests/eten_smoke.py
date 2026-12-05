@@ -559,6 +559,36 @@ async def main():
     await e.plan_verwijderen(pid)
     await e.sync(forceer=True)
     check(all(p["id"] != pid for p in e.s["planning"]), "plan verwijderd")
+
+    # controlescherm: niet-gekoppelde regels koppelen, nieuw product, kiezen en niet dubbel toevoegen
+    crid = e.recept_opslaan({"naam": "Controle", "porties": 4,
+                             "ingredienten": ["10g uienblaadjes", "80g radijsjes", "1 snuf zeezout"]})
+    for ing in e.s["recepten"][crid]["ingredienten"]:
+        ing.update({"product_id": None, "basis": False})
+    dag = (VANDAAG + timedelta(days=40)).isoformat()
+    cpid = (await e.plan(dag, {"recept_id": crid, "porties": 4, "boodschappen": True}, sync=False))["id"]
+    ov = await e.benodigd_overzicht([cpid])
+    check(len(ov["los"]) == 3 and ov["los"][1]["nieuwe_naam"] == "Radijsjes" and ov["groepen"] and ov["winkels"],
+          "controlescherm: niet-gekoppelde regels met naamvoorstel, vakken en winkels")
+    e.ingredient_koppelen(crid, 0, "10g uienblaadjes", 15)
+    e.ingredient_koppelen(crid, 2, "1 snuf zeezout", basis=True)
+    STATE["log"].clear()
+    nid = await e.ingredient_nieuw_product(crid, 1, "80g radijsjes", "Radijsjes", ov["groepen"][0]["id"], ov["winkels"][0]["id"])
+    check([l[0] for l in STATE["log"]].count("new-product") == 1 and not [l for l in STATE["log"] if l[0] == "add"],
+          "nieuw product aangemaakt en gekoppeld, nog niet op de lijst")
+    try:
+        e.ingredient_koppelen(crid, 1, "iets anders", 15)
+        check(False, "verouderde regel geweigerd")
+    except ValueError:
+        check(True, "verouderde regel geweigerd")
+    ov = await e.benodigd_overzicht([cpid])
+    check(not ov["los"] and {15, nid} <= {r["product_id"] for r in ov["rijen"]}, "na koppelen staan ze als product in het overzicht")
+    await e.lijst_toevoegen([cpid], [{"product_id": nid, "aantal": 2}], [])
+    ov = await e.benodigd_overzicht([cpid])
+    nr = next(r for r in ov["rijen"] if r["product_id"] == nid)
+    citem = next(p for p in e.s["planning"] if p["id"] == cpid)
+    check(nr["toevoegen"] == 0 and nr["op_lijst"] == 2 and citem["lijst"][0]["aantal"] == 2.0,
+          f"opnieuw openen voegt niet dubbel toe ({nr['toevoegen']}, {nr['op_lijst']})")
     print("AI-taken:", vragen)
     await hass.async_stop(force=True)
     await runner.cleanup()

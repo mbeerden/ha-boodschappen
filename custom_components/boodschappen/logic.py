@@ -18,6 +18,46 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+_EENHEDEN = (r"g|gr|gram|kg|ml|cl|dl|l|liter|el|tl|eetlepels?|theelepels?|stuks?|st|pak|pakje|pakken|zak|zakje|blik|blikje|blikken|"
+             r"pot|potje|bos|bosje|handvol|hand|snufje|snuf|scheutje|scheut|takjes?|teentjes?|tenen|teen|plakjes?|plakken|cm|verpakking")
+_VOORVOEGSEL = r"verse?|gedroogde?|rijpe?|grote?|kleine?|middelgrote?|biologische?|lichte?|fijne?|halve?"
+_ACHTERVOEGSEL = ("blaadjes", "blaadje", "bladeren", "takjes", "takje", "teentjes", "teentje")
+
+
+def kern_ingredient(text: str) -> str:
+    """'10g verse basilicumblaadjes, gescheurd' -> 'basilicum': wat je in de winkel zoekt."""
+    t = re.sub(r"\(.*?\)", " ", str(text or "").lower()).split(",")[0]
+    t = normalize(t.replace("½", " ").replace("¼", " ").replace("¾", " "))
+    t = re.sub(rf"^(?:(?:\d+(?: \d+)?|(?:een|a|an)\b)\s*(?:(?:{_EENHEDEN})\b)?\s*)+", "", t)
+    t = re.sub(r"^(?:(?:handvol|snufje|snuf|scheutje|scheut|bosje|takjes?|teentjes?)\s+)+", "", t)
+    t = re.sub(rf"^(?:(?:{_VOORVOEGSEL})\s+)+", "", t)
+    woorden = t.split()
+    if woorden:
+        for s in _ACHTERVOEGSEL:
+            if woorden[-1] == s and len(woorden) > 1:
+                woorden.pop()
+                break
+            if woorden[-1].endswith(s) and len(woorden[-1]) > len(s) + 2:
+                woorden[-1] = woorden[-1][: -len(s)]
+                break
+    return " ".join(woorden)
+
+
+def stel_product_voor(text: str, recepten: list[dict], products: list[dict]) -> int | None:
+    """Voorstel voor een niet-gekoppelde regel: eerst wat in een ander recept al zo gekoppeld is, dan op naam."""
+    kern = kern_ingredient(text)
+    if not kern:
+        return None
+    bekend = {int(p["id"]) for p in products if str(p.get("active", 1)) != "0"}
+    for r in recepten:
+        for i in r.get("ingredienten") or []:
+            pid = i.get("product_id")
+            if pid and int(pid) in bekend and kern_ingredient(i.get("tekst")) == kern:
+                return int(pid)
+    p = match_product(kern, products, threshold=0.84)
+    return int(p["id"]) if p else None
+
+
 def parse_entry(text: str) -> tuple[str, float]:
     """'2 melk' / 'melk 2' / 'melk x2' -> ('melk', 2). Zonder getal: aantal 1."""
     text = text.strip()
