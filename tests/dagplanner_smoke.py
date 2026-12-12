@@ -19,6 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT))
 from ha_smoke import STATE, fake_grocy  # noqa: E402
+from custom_components.boodschappen import veilig  # noqa: E402
+
+veilig.TOEGESTAAN.add("127.0.0.1")  # de nepsite draait lokaal
 
 VANDAAG = date.today()
 FOUTEN: list[str] = []

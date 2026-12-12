@@ -8,7 +8,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 
 from .api import GrocyError
 from .const import DOMAIN
@@ -660,16 +660,39 @@ KLUSJES_COMMANDS = [
 ]
 
 
+# Alleen voor beheerders: instellingen, bronnen, wissen en alles wat in een keer veel verandert.
+ALLEEN_BEHEERDER = {
+    f"boodschappen/{naam}" for naam in (
+        "eten_recept_weg", "eten_bronnen", "eten_bron_check", "eten_instellingen", "eten_index_vernieuwen",
+        "klusjes_instellingen", "klusjes_import_zoek", "klusjes_import", "klusjes_test_melding",
+    )
+}
+
+
+def _toegang(schema: dict, handler):
+    if schema["type"] not in ALLEEN_BEHEERDER:
+        return handler
+
+    @callback
+    def wrapper(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+        if not connection.user.is_admin:
+            connection.send_error(msg["id"], "unauthorized", "Alleen een beheerder van Home Assistant kan dit")
+            return
+        handler(hass, connection, msg)
+
+    return wrapper
+
+
 def async_register(hass: HomeAssistant) -> None:
     if hass.data.get(f"{DOMAIN}_ws"):
         return
     hass.data[f"{DOMAIN}_ws"] = True
     for schema, fn in COMMANDS:
         handler = _handler(fn)
-        websocket_api.async_register_command(hass, websocket_api.websocket_command(schema)(handler))
+        websocket_api.async_register_command(hass, websocket_api.websocket_command(schema)(_toegang(schema, handler)))
     for schema, fn, sync in ETEN_COMMANDS:
-        websocket_api.async_register_command(hass, websocket_api.websocket_command(schema)(_eten(fn, sync)))
+        websocket_api.async_register_command(hass, websocket_api.websocket_command(schema)(_toegang(schema, _eten(fn, sync))))
     for schema, fn, annuleerbaar in ETEN_STREAMS:
-        websocket_api.async_register_command(hass, websocket_api.websocket_command(schema)(_eten_stream(fn, annuleerbaar)))
+        websocket_api.async_register_command(hass, websocket_api.websocket_command(schema)(_toegang(schema, _eten_stream(fn, annuleerbaar))))
     for schema, fn, sync in KLUSJES_COMMANDS:
-        websocket_api.async_register_command(hass, websocket_api.websocket_command(schema)(_klus(fn, sync)))
+        websocket_api.async_register_command(hass, websocket_api.websocket_command(schema)(_toegang(schema, _klus(fn, sync))))

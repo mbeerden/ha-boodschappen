@@ -1,8 +1,10 @@
 """Bronindex: samenvatting van een receptpagina, vega-gok, kandidaten kiezen en wat nog opgehaald moet worden."""
 import json
+import time
 
 from custom_components.boodschappen import bronindex as bix
-from custom_components.boodschappen.bronnen import url_sleutel
+from custom_components.boodschappen.aanbiedingen import html_naar_tekst
+from custom_components.boodschappen.bronnen import sitemap_receptlinks, url_sleutel
 
 
 def pagina(ld: dict) -> str:
@@ -63,3 +65,20 @@ def test_link_regel():
     r = bix.link_regel("L1", "Soep", "Ottolenghi", {"t": "Soep", "tijd": 25, "v": True, "i": ["ui", "linzen"]})
     assert r == "L1. Soep (Ottolenghi) | 25 min | vega | ingrediënten: ui, linzen"
     assert bix.link_regel("L2", "Iets", "X", None) == "L2. Iets (X)"
+
+
+def test_sitemap_receptlinks_stopt_bij_maximum():
+    bron = {"naam": "A", "domein": "a.nl", "pad": ""}
+    xml = "".join(f"<url><loc> https://www.a.nl/recept-{n} </loc></url>" for n in range(50))
+    xml += "<loc><![CDATA[https://a.nl/recept-cdata]]></loc><loc>https://anders.nl/recept-x</loc>"
+    assert len(sitemap_receptlinks(xml, bron, 10)) == 10
+    alle = sitemap_receptlinks(xml, bron, 1000)
+    assert len(alle) == 51 and "https://a.nl/recept-cdata" in alle
+
+
+def test_html_naar_tekst_blijft_snel_zonder_sluittags():
+    pagina_ = "<p>Voor 4 personen</p><script>weg()</script>" + "<svg>" * 100_000
+    begin = time.monotonic()
+    tekst = html_naar_tekst(pagina_)
+    assert time.monotonic() - begin < 2
+    assert "Voor 4 personen" in tekst and "weg()" not in tekst

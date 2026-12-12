@@ -23,11 +23,13 @@ import aiohttp
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.ssl import client_context
 
 from .aanbiedingen import html_naar_tekst, parse_json
 from . import bronindex as bix
 from .logic import kern_ingredient, stel_product_voor
 from .api import GrocyError
+from .veilig import OpenbareResolver, haal_tekst
 from .bronnen import (
     SITEMAP_PADEN,
     _vraagwoorden,
@@ -36,8 +38,8 @@ from .bronnen import (
     is_sitemap_index,
     kies_prompt,
     kies_toepassen,
-    receptlink_mogelijk,
     sitemap_locs,
+    sitemap_receptlinks,
     sitemap_volgorde,
     sitemaps_uit_robots,
     site_naam,
@@ -49,7 +51,6 @@ from .recept import (  # noqa: F401 - recept_uit_jsonld wordt ook van hieruit ge
     DEFAULT_BRONNEN,
     aanpas_prompt,
     aanpassing_samenvoegen,
-    bron_van,
     herkomst,
     is_vreemde_taal,
     kwaliteit,
@@ -102,8 +103,13 @@ MARKER = re.compile(r"\beten:([0-9a-f]{8,32})\b")
 GEEN_TITEL = "Geen maaltijd"
 UIT_VRIEZER = re.compile(r"(?i)\buit\s+(de\s+)?vriezer\b")
 SITEMAP_BEWAAR = 86400  # sitemaps van bronnen een dag onthouden
-MAX_SITEMAPS = 15       # hooguit zoveel sitemap-bestanden per bron lezen
-MAX_LINKS = 40000
+MAX_SITEMAPS = 15       # hooguit zoveel sitemap-bestanden per keer zoeken
+INDEX_SITEMAPS = 40     # hooguit zoveel sitemap-bestanden per bron op de achtergrond
+MAX_LINKS = bix.LINKS_MAX
+MAX_SITEMAP_BYTES = 8_000_000
+MAX_PAGINA_BYTES = 2_000_000
+SITEMAPS_TEGELIJK = 2
+RUST_FACTOR = 4         # na het verwerken van een pagina minstens zoveel keer zo lang niets doen
 MAX_FOTO = 8 * 1024 * 1024
 FOTO_MAP = "eten_fotos"
 SYNC_INTERVAL = 60  # agenda hooguit elke minuut teruglezen (leest de lokale kopie van de agenda)
@@ -420,6 +426,20 @@ def schoon_recept(r: dict, bestaand: dict | None = None) -> dict:
     return uit
 
 
+def _lees_pagina(page: str) -> tuple[str, dict | None]:
+    """Platte tekst en het schema.org-recept van een pagina (draait in een aparte thread)."""
+    tekst = html_naar_tekst(page)
+    ld = recept_uit_jsonld(page)
+    return tekst, recept_van_jsonld(ld, tekst) if ld else None
+
+
+def _lees_recept(page: str) -> dict | None:
+    """Samenvatting van een receptpagina (draait in een aparte thread)."""
+    if not recept_uit_jsonld(page):
+        return None  # geen recept: de dure omzetting naar tekst overslaan
+    return bix.index_item(page, html_naar_tekst(page)[:20000])
+
+
 # ----------------------------------------------------------------- de module
 class Eten:
     def __init__(self, coordinator: "BoodschappenCoordinator", entry_id: str) -> None:
@@ -432,6 +452,8 @@ class Eten:
         self._index_store: Store = Store(self.hass, 1, f"boodschappen.{entry_id}.bronindex")
         self.idx: dict[str, dict] = {}  # per bron (domein+pad): {naam, links, ts, klaar, d: {url: samenvatting}}
         self._index_wek = asyncio.Event()
+        self._web: aiohttp.ClientSession | None = None
+        self._verwerk_slot = asyncio.Lock()  # hooguit één groot bestand tegelijk verwerken, over alle bronnen
         self._zoek_nota = ""
         self._ooit_gelezen = False
         self.extern: list[dict] = []  # agenda-events zonder kenmerk (bijv. handmatig ingevoerd)
@@ -527,14 +549,8 @@ class Eten:
             url = url.strip()
             if not url.lower().startswith(("http://", "https://")):
                 raise ValueError("Dat is geen link (begin met https://)")
-            session = async_get_clientsession(self.hass)
-            async with session.get(url, timeout=30, headers=HEADERS) as resp:
-                if resp.status >= 400:
-                    raise ValueError(f"Pagina niet bereikbaar (HTTP {resp.status})")
-                page = await resp.text()
-            pagina_tekst = html_naar_tekst(page)
-            ld = recept_uit_jsonld(page)
-            basis = recept_van_jsonld(ld, pagina_tekst) if ld else None
+            page = await self._haal(url, MAX_PAGINA_BYTES)
+            pagina_tekst, basis = await self._verwerk(_lees_pagina, page)
             if basis and basis["naam"] and basis["ingredienten"] and basis["stappen"]:
                 vreemd = is_vreemde_taal(basis)
                 for _poging in range(2 if vreemd else 1):
@@ -758,12 +774,21 @@ class Eten:
             r["eigen"] = bool(eigen)
         self.save()
 
-    async def _haal(self, url: str, max_tekens: int = 3_000_000) -> str:
-        session = async_get_clientsession(self.hass)
-        async with session.get(url, timeout=aiohttp.ClientTimeout(total=25), headers=HEADERS) as resp:
-            if resp.status >= 400:
-                raise ValueError(f"Niet bereikbaar (HTTP {resp.status})")
-            return (await resp.text())[:max_tekens]
+    async def _haal(self, url: str, max_bytes: int = 3_000_000) -> str:
+        if self._web is None or self._web.closed:
+            # eigen sessie: die weigert adressen in het eigen netwerk
+            verbinder = aiohttp.TCPConnector(resolver=OpenbareResolver(), ssl=client_context())
+            self._web = aiohttp.ClientSession(connector=verbinder)
+        return await haal_tekst(self._web, url, max_bytes, HEADERS)
+
+    async def async_sluit(self) -> None:
+        if self._web is not None:
+            await self._web.close()
+
+    async def _verwerk(self, functie, *args):
+        """Zwaar leeswerk buiten de event loop van Home Assistant, één tegelijk."""
+        async with self._verwerk_slot:
+            return await self.hass.async_add_executor_job(functie, *args)
 
     async def _sitemap_start(self, bron: dict) -> dict:
         """Begin met het inlezen van de sitemaps van een bron: de wachtrij vullen uit robots.txt of de gebruikelijke plekken."""
@@ -777,7 +802,7 @@ class Eten:
                 "reserve": [basis + p for p in SITEMAP_PADEN], "gelezen": 0, "klaar": False}
 
     async def _sitemap_verder(self, bron: dict, e: dict, budget: float, max_sitemaps: int = MAX_SITEMAPS) -> None:
-        """Lees sitemaps tot de tijd op is of alles gelezen is. Vier tegelijk; alleen links die bij de bron horen blijven."""
+        """Lees sitemaps tot de tijd op is, alles gelezen is of er genoeg links zijn. Alleen links van de bron blijven."""
         eind = time.monotonic() + budget
         while time.monotonic() < eind and e["gelezen"] < max_sitemaps and len(e["links"]) < MAX_LINKS:
             if not e["wachtrij"]:
@@ -786,13 +811,13 @@ class Eten:
                 else:
                     e["klaar"] = True
                     return
-            groep = [u for u in e["wachtrij"][:4]]
-            e["wachtrij"] = e["wachtrij"][4:]
+            groep = e["wachtrij"][:SITEMAPS_TEGELIJK]
+            e["wachtrij"] = e["wachtrij"][SITEMAPS_TEGELIJK:]
             groep = [u for u in groep if not u.lower().endswith(".gz")]
 
             async def lees(url: str) -> tuple[str, str | None]:
                 try:
-                    return url, await self._haal(url, 12_000_000)
+                    return url, await self._haal(url, MAX_SITEMAP_BYTES)
                 except Exception as err:  # noqa: BLE001
                     _LOGGER.debug("Sitemap %s: %s", url, err)
                     return url, None
@@ -801,11 +826,13 @@ class Eten:
                 e["gelezen"] += 1
                 if xml is None:
                     continue
-                locs = sitemap_locs(xml)
                 if is_sitemap_index(xml):
-                    e["wachtrij"] = sitemap_volgorde(locs) + e["wachtrij"]
-                else:
-                    e["links"].extend(u for u in locs if bron_van(u, [bron]) and receptlink_mogelijk(u, bron))
+                    e["wachtrij"] = sitemap_volgorde(await self._verwerk(sitemap_locs, xml)) + e["wachtrij"]
+                elif (ruimte := MAX_LINKS - len(e["links"])) > 0:
+                    e["links"].extend(await self._verwerk(sitemap_receptlinks, xml, bron, ruimte))
+            e["links"] = list(dict.fromkeys(e["links"]))
+        if len(e["links"]) >= MAX_LINKS:
+            e["wachtrij"], e["reserve"], e["klaar"] = [], [], True  # genoeg: de rest slaan we over
         if not e["wachtrij"] and not (e["reserve"] and not e["links"]):
             e["klaar"] = True
         e["links"] = list(dict.fromkeys(e["links"]))[:MAX_LINKS]
@@ -886,8 +913,8 @@ class Eten:
             try:
                 sm = await self._sitemap_start(b)
                 for _ in range(40):
-                    await self._sitemap_verder(b, sm, 60, max_sitemaps=80)
-                    if sm["klaar"] or sm["gelezen"] >= 80:
+                    await self._sitemap_verder(b, sm, 60, max_sitemaps=INDEX_SITEMAPS)
+                    if sm["klaar"] or sm["gelezen"] >= INDEX_SITEMAPS:
                         break
                 if sm["links"]:
                     sm["klaar"] = True
@@ -907,14 +934,17 @@ class Eten:
         fouten = 0
         for n, u in enumerate(todo, 1):
             try:
-                page = await self._haal(u, 3_000_000)
-                item = bix.index_item(page, html_naar_tekst(page)[:20000])
+                page = await self._haal(u, MAX_PAGINA_BYTES)
+                begin = time.monotonic()
+                item = await self._verwerk(_lees_recept, page)
+                duur = time.monotonic() - begin
                 e["d"][u] = item or bix.GEEN_RECEPT
                 fouten = 0
             except asyncio.CancelledError:
                 self._index_opslaan()
                 raise
             except Exception as err:  # noqa: BLE001
+                duur = 0.0
                 e["d"][u] = {"fout": str(err)[:80], "ts": time.time()}
                 fouten += 1
                 if fouten >= bix.MAX_FOUTEN_OP_RIJ:
@@ -924,7 +954,7 @@ class Eten:
                 self._index_opslaan()
             if sum(1 for d in e["d"].values() if bix.is_recept(d)) >= bix.INDEX_MAX:
                 break
-            await asyncio.sleep(bix.PAUZE)
+            await asyncio.sleep(max(bix.PAUZE, RUST_FACTOR * duur))  # trage machine of zware pagina: langer rusten
         e["bezig"] = None
         self._index_opslaan()
 
@@ -951,11 +981,11 @@ class Eten:
             links, status = await self._bron_links(bron, vernieuw=True, budget=20.0)
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Sitemap controleren: %s", err)
-        leesbaar = bool(recept_uit_jsonld(pagina))
+        leesbaar = bool(await self._verwerk(recept_uit_jsonld, pagina))
         if not leesbaar:
             for l in links[:2]:  # steekproef: twee pagina's (receptsites vragen om rust; we doen er maar weinig)
                 try:
-                    if recept_uit_jsonld(await self._haal(l, 2_000_000)):
+                    if await self._verwerk(recept_uit_jsonld, await self._haal(l, MAX_PAGINA_BYTES)):
                         leesbaar = True
                         break
                 except Exception:  # noqa: BLE001

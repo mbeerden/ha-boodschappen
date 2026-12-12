@@ -40,9 +40,33 @@ REGELVERSIE = 2  # ophogen als ophalen of koppelen verandert: dan wordt alles op
 
 
 # ----------------------------------------------------------------- pure helpers
+BLOK_OPEN = re.compile(r"(?i)<(script|style|noscript|svg)\b[^>]*>")
+
+
+def _zonder_blokken(page: str) -> str:
+    """Scripts, styles en svg's weghalen. In één keer door de pagina: een regex met '.*?' zoekt bij elke tag zonder
+    sluittag opnieuw tot het einde, en dat legt Home Assistant bij grote pagina's lang stil."""
+    uit: list[str] = []
+    klaar_tot = zoek = 0
+    open_eind: set[str] = set()  # soorten waarvan er verderop geen sluittag meer is
+    while m := BLOK_OPEN.search(page, zoek):
+        soort = m.group(1).lower()
+        zoek = m.end()
+        if soort in open_eind:
+            continue
+        sluit = re.compile(f"(?i)</{soort}>").search(page, m.end())
+        if not sluit:
+            open_eind.add(soort)
+            continue
+        uit.append(page[klaar_tot:m.start()])
+        klaar_tot = zoek = sluit.end()
+    uit.append(page[klaar_tot:])
+    return " ".join(uit)
+
+
 def html_naar_tekst(page: str) -> str:
     """Ruwe HTML naar platte tekst (zonder scripts/styles), compact."""
-    page = re.sub(r"(?is)<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", page)
+    page = _zonder_blokken(page)
     page = re.sub(r"(?i)<br\s*/?>|</(p|div|li|h\d|article|section|a|span)>", "\n", page)
     page = re.sub(r"<[^>]+>", " ", page)
     page = html.unescape(page)

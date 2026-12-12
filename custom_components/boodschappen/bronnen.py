@@ -36,14 +36,32 @@ STOPWOORDEN = {"met", "een", "het", "de", "en", "van", "voor", "op", "in", "uit"
 
 
 # ----------------------------------------------------------------- sitemaps
+# Zonder backtracking over de rest van het bestand, ook niet bij een kapot of afgekapt bestand.
+LOC = re.compile(r"(?i)<loc>\s*(?:<!\[CDATA\[)?([^<]*)</loc>")
+
+
+def _locs(xml: str):
+    # finditer in plaats van findall: tussen twee treffers komt de rest van Home Assistant aan de beurt
+    for m in LOC.finditer(xml or ""):
+        url = html.unescape(m.group(1).strip().removesuffix("]]>")).strip()
+        if url.lower().startswith("http"):
+            yield url
+
+
 def sitemap_locs(xml: str) -> list[str]:
     """Alle <loc>-adressen uit een sitemap of sitemap-index."""
-    uit = []
-    for m in re.findall(r"(?is)<loc>\s*(?:<!\[CDATA\[)?\s*(.*?)\s*(?:\]\]>)?\s*</loc>", xml or ""):
-        url = html.unescape(m).strip()
-        if url.lower().startswith("http"):
-            uit.append(url)
-    return uit
+    return list(_locs(xml))
+
+
+def sitemap_receptlinks(xml: str, bron: dict, max_n: int) -> list[str]:
+    """Hooguit max_n mogelijke receptlinks van deze bron uit een sitemap."""
+    uit: dict[str, None] = {}
+    for url in _locs(xml):
+        if len(uit) >= max_n:
+            break
+        if receptlink_mogelijk(url, bron):
+            uit[url] = None
+    return list(uit)
 
 
 def is_sitemap_index(xml: str) -> bool:
