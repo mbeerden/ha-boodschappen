@@ -281,7 +281,7 @@ class Klusjes:
         taken = []
         for t in zichtbaar(self.taken, self.inst.get("klaar_dagen", 14), vandaag):
             x = {k: t.get(k) for k in ("id", "titel", "status", "datum", "tijd", "persoon", "ruimte", "notitie",
-                                       "herhaling", "afgerond", "gemaakt", "reeks", "volgende_id")}
+                                       "herhaling", "afgerond", "gemaakt", "reeks", "volgende_id", "rang")}
             x["laatst"] = laatst.get(t.get("reeks") or "")
             x["in_agenda"] = bool(t.get("uid"))
             taken.append(x)
@@ -347,6 +347,14 @@ class Klusjes:
         self.save()
         return t
 
+    def ordenen(self, ids: list[str]) -> None:
+        """Handmatige volgorde van een kolom: de eerste is het belangrijkst."""
+        per_id = {t["id"]: t for t in self.taken}
+        for rang, tid in enumerate(dict.fromkeys(ids)):
+            if tid in per_id:
+                per_id[tid]["rang"] = rang
+        self.save()
+
     async def status(self, tid: str, status: str, datum: str | None = None) -> dict:
         if status not in STATUSSEN or status == "klaar":
             raise ValueError("Ongeldige status")
@@ -357,6 +365,8 @@ class Klusjes:
             raise ValueError("Kies een datum om te plannen")
         if status == "backlog":
             t["datum"] = None
+        if t["status"] != status:
+            t.pop("rang", None)
         t["status"] = status
         t["afgerond"] = None
         await self._agenda_bij(t)

@@ -31,6 +31,7 @@ const herhTekst = (h) => {
   return n === 1 ? `elke ${enkel[h.eenheid] || h.eenheid}` : `elke ${n} ${h.eenheid}`;
 };
 const datumKort = (s) => vanIso(s).toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" });
+const CSS_ESCAPE = (s) => window.CSS.escape(String(s));
 const STATUS = [
   ["backlog", "Backlog", "📥"],
   ["gepland", "Gepland", "📅"],
@@ -161,6 +162,8 @@ class KlusjesPanel extends HTMLElement {
     root.addEventListener("click", (e) => this._click(e));
     root.addEventListener("submit", (e) => this._submit(e));
     root.addEventListener("change", (e) => this._change(e));
+    root.addEventListener("pointerdown", (e) => this._pak(e));
+    root.addEventListener("keydown", (e) => this._toets(e));
   }
 
   // ------------------------------------------------------------------ data
@@ -180,10 +183,18 @@ class KlusjesPanel extends HTMLElement {
     let l = this.taken.filter((t) => t.status === status);
     if (this.persoon === "-") l = l.filter((t) => !t.persoon);
     else if (this.persoon) l = l.filter((t) => t.persoon === this.persoon);
+    return this._sorteer(status, l);
+  }
+  // handmatige volgorde (rang) gaat voor; wat nog niet gesleept is komt daaronder in de gewone volgorde
+  _sorteer(status, l) {
     const naam = (t) => t.titel.toLowerCase();
     if (status === "klaar") return l.sort((a, b) => String(b.afgerond).localeCompare(String(a.afgerond)));
-    if (status === "backlog") return l.sort((a, b) => String(b.gemaakt).localeCompare(String(a.gemaakt)));
-    return l.sort((a, b) => (a.datum || "9999").localeCompare(b.datum || "9999") || (a.tijd || "").localeCompare(b.tijd || "") || naam(a).localeCompare(naam(b)));
+    const standaard = this._standaard(status, naam);
+    return l.sort((a, b) => (a.rang ?? 1e9) - (b.rang ?? 1e9) || standaard(a, b));
+  }
+  _standaard(status, naam) {
+    if (status === "backlog") return (a, b) => String(b.gemaakt).localeCompare(String(a.gemaakt));
+    return (a, b) => (a.datum || "9999").localeCompare(b.datum || "9999") || (a.tijd || "").localeCompare(b.tijd || "") || naam(a).localeCompare(naam(b));
   }
   _datumLabel(d) {
     if (!d) return "";
@@ -199,6 +210,7 @@ class KlusjesPanel extends HTMLElement {
   // ------------------------------------------------------------------ render
   _render() {
     const root = this.shadowRoot;
+    if (this.sleep) return; // niet hertekenen terwijl iemand sleept
     const main = root.querySelector(".main");
     const tabs = root.querySelector(".tabs");
     const filter = root.querySelector(".filter");
@@ -254,9 +266,9 @@ class KlusjesPanel extends HTMLElement {
         bezig: "Niemand is nu met een klusje bezig.",
         klaar: `Nog niets afgerond in de laatste ${esc(this.d.instellingen.klaar_dagen || 14)} dagen.`,
       }[s];
-      return h + `<p class="leeg">${leeg}</p>`;
+      return h + `<ul class="lijst" data-status="${esc(s)}"></ul><p class="leeg">${leeg}</p>`;
     }
-    return h + `<ul class="lijst">${lijst.map((t) => this._kaart(t)).join("")}</ul>`;
+    return h + `<ul class="lijst" data-status="${esc(s)}">${lijst.map((t) => this._kaart(t)).join("")}</ul>`;
   }
 
   _kaart(t) {
@@ -275,7 +287,9 @@ class KlusjesPanel extends HTMLElement {
         <button class="vink" data-act="klaar" data-id="${esc(t.id)}" aria-label="Klaar: ${esc(t.titel)}" title="Klaar">✓</button>`;
     if (t.status === "bezig") knoppen = `<button class="vink" data-act="klaar" data-id="${esc(t.id)}" aria-label="Klaar: ${esc(t.titel)}" title="Klaar">✓</button>`;
     if (t.status === "klaar") knoppen = `<button class="sec-btn" data-act="heropen" data-id="${esc(t.id)}" title="Per ongeluk afgerond? Zet terug">Terugzetten</button>`;
-    return `<li class="kaart ${laat ? "laat" : ""} ${vandaag ? "vandaag" : ""} ${t.status === "klaar" ? "af" : ""}">
+    const greep = t.status === "klaar" ? "" : `<button class="greep" data-greep aria-label="Verplaats ${esc(t.titel)} (sleep, of pijltje omhoog/omlaag)" title="Sleep om te verplaatsen">⠿</button>`;
+    return `<li class="kaart ${laat ? "laat" : ""} ${vandaag ? "vandaag" : ""} ${t.status === "klaar" ? "af" : ""}" data-id="${esc(t.id)}">
+      ${greep}
       <button class="kbody" data-act="bewerk" data-id="${esc(t.id)}">
         <span class="t">${esc(t.titel)}</span>
         <small>${meta.join(" · ")}</small>
@@ -469,6 +483,112 @@ class KlusjesPanel extends HTMLElement {
       </form>`;
     }
     return h;
+  }
+
+  // ------------------------------------------------------------------ slepen
+  _pak(e) {
+    const greep = e.target.closest("[data-greep]");
+    if (!greep || e.button > 0 || this.busy || this.sleep) return;
+    e.preventDefault();
+    const root = this.shadowRoot;
+    const main = root.querySelector(".main");
+    const li = greep.closest("li.kaart");
+    const van = li.parentElement;
+    const s = (this.sleep = { li, van: van.dataset.status, voor: this._ids(van), x: e.clientX, y: e.clientY });
+    li.classList.add("sleept");
+    main.classList.add("slepen");
+    const plaats = () => {
+      const onder = root.elementFromPoint(s.x, s.y);
+      if (!onder) return;
+      const kaart = onder.closest("li.kaart");
+      if (kaart && kaart !== li) {
+        const ul = kaart.parentElement;
+        if (ul.dataset.status === "klaar") return ul.prepend(li);
+        const r = kaart.getBoundingClientRect();
+        ul.insertBefore(li, s.y < r.top + r.height / 2 ? kaart : kaart.nextSibling);
+      } else if (!kaart) {
+        const ul = onder.closest(".kolom")?.querySelector("ul.lijst");
+        if (ul && ul !== li.parentElement) ul.append(li);
+      }
+    };
+    const beweeg = (ev) => {
+      s.x = ev.clientX;
+      s.y = ev.clientY;
+      plaats();
+    };
+    // meescrollen als je bij de boven- of onderrand komt
+    const rol = setInterval(() => {
+      const r = main.getBoundingClientRect();
+      const stap = s.y < r.top + 60 ? -12 : s.y > r.bottom - 60 ? 12 : 0;
+      if (stap) {
+        main.scrollTop += stap;
+        plaats();
+      }
+    }, 30);
+    const los = (ev) => {
+      clearInterval(rol);
+      window.removeEventListener("pointermove", beweeg);
+      window.removeEventListener("pointerup", los);
+      window.removeEventListener("pointercancel", los);
+      this.sleep = null;
+      li.classList.remove("sleept");
+      main.classList.remove("slepen");
+      if (ev.type === "pointercancel") return this._render();
+      const naar = li.parentElement;
+      this._verplaats(li.dataset.id, s.van, naar.dataset.status, this._ids(naar), s.voor);
+    };
+    window.addEventListener("pointermove", beweeg);
+    window.addEventListener("pointerup", los);
+    window.addEventListener("pointercancel", los);
+  }
+
+  _ids(ul) {
+    return [...ul.querySelectorAll("li.kaart")].map((x) => x.dataset.id);
+  }
+
+  async _toets(e) {
+    const greep = e.target.closest("[data-greep]");
+    const stap = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (!greep || !stap || this.busy) return;
+    e.preventDefault();
+    const li = greep.closest("li.kaart");
+    const ul = li.parentElement;
+    const voor = this._ids(ul);
+    const ids = [...voor];
+    const i = ids.indexOf(li.dataset.id);
+    if (i + stap < 0 || i + stap >= ids.length) return;
+    [ids[i], ids[i + stap]] = [ids[i + stap], ids[i]];
+    const id = li.dataset.id;
+    await this._verplaats(id, ul.dataset.status, ul.dataset.status, ids, voor);
+    this.shadowRoot.querySelector(`li[data-id="${CSS_ESCAPE(id)}"] [data-greep]`)?.focus();
+  }
+
+  async _verplaats(id, van, naar, zichtbaar, voor) {
+    const t = this.taak(id);
+    if (!t || (van === naar && zichtbaar.join() === voor.join())) return this._render();
+    if (van !== naar) {
+      if (naar === "klaar") {
+        this._render();
+        if (t.herhaling) return this._open({ soort: "klaar", id });
+        return this._do({ type: "boodschappen/klusjes_afronden", taak_id: id }, `"${t.titel}" is klaar.`);
+      }
+      if (naar === "gepland" && !t.datum) {
+        this._render();
+        return this._open({ soort: "plan", id });
+      }
+      const res = await this._do({ type: "boodschappen/klusjes_status", taak_id: id, status: naar });
+      if (res === null) return;
+    }
+    // ook klusjes die door het persoonsfilter verborgen zijn houden hun plek
+    const alle = this._sorteer(naar, this.taken.filter((x) => x.status === naar)).map((x) => x.id);
+    const gezien = new Set(zichtbaar);
+    let n = 0;
+    const ids = alle.map((x) => (gezien.has(x) ? zichtbaar[n++] : x));
+    ids.forEach((x, rang) => {
+      const taak = this.taak(x);
+      if (taak) taak.rang = rang;
+    });
+    return this._do({ type: "boodschappen/klusjes_volgorde", ids });
   }
 
   // ------------------------------------------------------------------ events
@@ -739,6 +859,10 @@ b.rood { background: var(--rood); color: #fff; }
 .kaart.vandaag { box-shadow: 0 0 0 2px var(--acc) inset; }
 .kaart.laat { box-shadow: 0 0 0 2px var(--rood) inset; background: color-mix(in srgb, var(--rood) 7%, var(--card-background-color)); }
 .kaart.af .t { text-decoration: line-through; color: var(--secondary-text-color); }
+.greep { flex: none; width: 32px; align-self: stretch; min-height: 44px; font-size: 20px; color: var(--secondary-text-color); cursor: grab; touch-action: none; user-select: none; border-radius: 8px; }
+.kaart.sleept { opacity: .85; box-shadow: 0 6px 18px rgba(0,0,0,.35), 0 0 0 2px var(--acc) inset; }
+.main.slepen { cursor: grabbing; user-select: none; }
+.main.slepen ul.lijst { min-height: 72px; }
 .kbody { flex: 1; min-width: 0; text-align: left; display: grid; gap: 2px; padding: 8px; border-radius: 8px; }
 .kbody .t { font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
 .kbody small { color: var(--secondary-text-color); font-size: 13px; }

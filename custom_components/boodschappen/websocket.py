@@ -630,6 +630,10 @@ async def _k_afronden(k, msg):
     return t.get("datum") if t["status"] != "klaar" else None
 
 
+async def _k_volgorde(k, msg):
+    k.ordenen(msg["ids"])
+
+
 async def _k_heropen(k, msg):
     await k.heropenen(msg["taak_id"])
 
@@ -662,6 +666,7 @@ KLUSJES_COMMANDS = [
       vol.Optional("datum"): vol.Any(None, str)}, _k_status, False),
     ({vol.Required("type"): "boodschappen/klusjes_afronden", vol.Required("taak_id"): str,
       vol.Optional("volgende"): vol.Any(None, str), vol.Optional("geen_volgende"): bool}, _k_afronden, False),
+    ({vol.Required("type"): "boodschappen/klusjes_volgorde", vol.Required("ids"): vol.All([str], vol.Length(max=1000))}, _k_volgorde, False),
     ({vol.Required("type"): "boodschappen/klusjes_heropen", vol.Required("taak_id"): str}, _k_heropen, False),
     ({vol.Required("type"): "boodschappen/klusjes_weg", vol.Required("taak_id"): str}, _k_weg, False),
     ({vol.Required("type"): "boodschappen/klusjes_instellingen", vol.Required("instellingen"): dict}, _k_instellingen, False),

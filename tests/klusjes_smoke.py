@@ -200,7 +200,16 @@ async def main():
 
     # websocket-payload
     from custom_components.boodschappen.websocket import KLUSJES_COMMANDS
-    check(len(KLUSJES_COMMANDS) == 11, "websocket-commando's")
+    check(len(KLUSJES_COMMANDS) == 12, "websocket-commando's")
+
+    # handmatige volgorde
+    x = await k.toevoegen({"titel": "Eerst"})
+    y = await k.toevoegen({"titel": "Daarna"})
+    k.ordenen([y["id"], x["id"], "bestaat-niet"])
+    rang = {t["id"]: t.get("rang") for t in k.payload()["taken"]}
+    check(rang[y["id"]] == 0 and rang[x["id"]] == 1, "volgorde bewaard")
+    await k.status(y["id"], "bezig")
+    check("rang" not in y and x["rang"] == 1, "andere kolom: oude plek vervalt")
     await hass.async_stop(force=True)
     await runner.cleanup()
     print("\nRESULTAAT:", "alles goed" if not FOUTEN else f"{len(FOUTEN)} fout(en): {FOUTEN}")

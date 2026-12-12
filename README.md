@@ -38,6 +38,7 @@ Een eenvoudige boodschappenlijst per winkel bovenop [Grocy](https://grocy.info),
 - **Klusjes** (aparte pagina `/klusjes`): huishoudtaken op een bord met vier kolommen.
   - *Backlog*, *Gepland*, *In behandeling* en *Klaar*; op de telefoon als tabbladen, op een groot scherm naast elkaar. *Klaar* toont alleen de laatste dagen (instelbaar), de geschiedenis blijft bewaard.
   - *Eenmalig of terugkerend* (elke x dagen, weken, maanden of jaren). Rond je een terugkerend klusje af, dan kies je meteen de volgende datum (voorstel: vandaag + interval, met ±1 week); het klusje staat dan weer in *Gepland*. Per ongeluk afgerond? *Terugzetten* haalt het vervolg weer weg.
+  - *Volgorde*: sleep een klusje aan het greepje (⠿) omhoog of omlaag; bovenaan is het belangrijkst. Op een breed scherm kun je het ook naar een andere kolom slepen.
   - *Agenda*: geplande klusjes staan als afspraak in een agenda naar keuze (bijv. een gedeelde Google-agenda), met tijd of als hele dag. Verschuif je de afspraak op je telefoon, dan neemt het klusje de nieuwe datum over; verwijder je hem, dan gaat het klusje terug naar de backlog.
   - *Per persoon*: klusjes toewijzen en filteren; elke dag op een vaste tijd een melding op de telefoon met de klusjes van vandaag en wat te laat is. Per persoon kies je de telefoon en of die ook de klusjes zonder persoon krijgt.
   - *Overnemen uit de agenda*: herhalende afspraken (bijv. onderhoudstaken) worden met één keer kiezen terugkerende klusjes, met interval, tijd en laatste keer; de oude reeks kan meteen uit de agenda.
