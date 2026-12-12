@@ -221,14 +221,14 @@ class KlusjesPanel extends HTMLElement {
     if (this.breed) {
       tabs.style.display = "none";
       html += `<div class="bord">${STATUS.map(([s, l, ic]) => `
-        <section class="kolom" aria-label="${l}">
+        <section class="kolom" aria-label="${esc(l)}">
           <h2>${ic} ${l} <b>${tel(s) || ""}</b>${s === "gepland" && telLaat ? `<span class="laatlabel">${telLaat} te laat</span>` : ""}</h2>
           ${this._kolom(s)}
         </section>`).join("")}</div>`;
     } else {
       tabs.style.display = "";
       tabs.innerHTML = STATUS.map(([s, l]) => `
-        <button role="tab" aria-selected="${this.tab === s}" data-act="tab" data-v="${s}" class="${this.tab === s ? "on" : ""}">
+        <button role="tab" aria-selected="${this.tab === s}" data-act="tab" data-v="${esc(s)}" class="${this.tab === s ? "on" : ""}">
           ${l === "In behandeling" ? "Bezig" : l} <b class="${s === "gepland" && telLaat ? "rood" : ""}">${tel(s) || ""}</b></button>`).join("");
       html += this._kolom(this.tab);
     }
@@ -252,7 +252,7 @@ class KlusjesPanel extends HTMLElement {
         backlog: "Geen klusjes in de backlog.",
         gepland: "Niets gepland. Plan iets vanuit de backlog.",
         bezig: "Niemand is nu met een klusje bezig.",
-        klaar: `Nog niets afgerond in de laatste ${this.d.instellingen.klaar_dagen || 14} dagen.`,
+        klaar: `Nog niets afgerond in de laatste ${esc(this.d.instellingen.klaar_dagen || 14)} dagen.`,
       }[s];
       return h + `<p class="leeg">${leeg}</p>`;
     }
@@ -269,14 +269,14 @@ class KlusjesPanel extends HTMLElement {
     if (t.ruimte) meta.push(esc(t.ruimte));
     if (t.herhaling) meta.push(`↻ ${esc(herhTekst(t.herhaling))}`);
     let knoppen = "";
-    if (t.status === "backlog") knoppen = `<button class="sec-btn" data-act="plan" data-id="${t.id}">Plan</button>`;
+    if (t.status === "backlog") knoppen = `<button class="sec-btn" data-act="plan" data-id="${esc(t.id)}">Plan</button>`;
     if (t.status === "gepland")
-      knoppen = `<button class="sec-btn" data-act="start" data-id="${t.id}">Start</button>
-        <button class="vink" data-act="klaar" data-id="${t.id}" aria-label="Klaar: ${esc(t.titel)}" title="Klaar">✓</button>`;
-    if (t.status === "bezig") knoppen = `<button class="vink" data-act="klaar" data-id="${t.id}" aria-label="Klaar: ${esc(t.titel)}" title="Klaar">✓</button>`;
-    if (t.status === "klaar") knoppen = `<button class="sec-btn" data-act="heropen" data-id="${t.id}" title="Per ongeluk afgerond? Zet terug">Terugzetten</button>`;
+      knoppen = `<button class="sec-btn" data-act="start" data-id="${esc(t.id)}">Start</button>
+        <button class="vink" data-act="klaar" data-id="${esc(t.id)}" aria-label="Klaar: ${esc(t.titel)}" title="Klaar">✓</button>`;
+    if (t.status === "bezig") knoppen = `<button class="vink" data-act="klaar" data-id="${esc(t.id)}" aria-label="Klaar: ${esc(t.titel)}" title="Klaar">✓</button>`;
+    if (t.status === "klaar") knoppen = `<button class="sec-btn" data-act="heropen" data-id="${esc(t.id)}" title="Per ongeluk afgerond? Zet terug">Terugzetten</button>`;
     return `<li class="kaart ${laat ? "laat" : ""} ${vandaag ? "vandaag" : ""} ${t.status === "klaar" ? "af" : ""}">
-      <button class="kbody" data-act="bewerk" data-id="${t.id}">
+      <button class="kbody" data-act="bewerk" data-id="${esc(t.id)}">
         <span class="t">${esc(t.titel)}</span>
         <small>${meta.join(" · ")}</small>
       </button>
@@ -318,7 +318,7 @@ class KlusjesPanel extends HTMLElement {
   }
 
   _persoonSelect(naam, waarde) {
-    return `<select name="${naam}"><option value="">Niemand</option>${this.personen
+    return `<select name="${esc(naam)}"><option value="">Niemand</option>${this.personen
       .map((p) => `<option ${p.naam === waarde ? "selected" : ""}>${esc(p.naam)}</option>`)
       .join("")}${waarde && !this.personen.some((p) => p.naam === waarde) ? `<option selected>${esc(waarde)}</option>` : ""}</select>`;
   }
@@ -344,7 +344,7 @@ class KlusjesPanel extends HTMLElement {
         <label class="radio"><input type="radio" name="soort" value="eenmalig" ${t.herhaling ? "" : "checked"}> Eenmalig</label>
         <label class="radio"><input type="radio" name="soort" value="terug" ${t.herhaling ? "checked" : ""}> Terugkerend, elke
           <input type="number" name="elke" min="1" max="365" value="${esc(h.elke)}" class="getal" aria-label="Aantal">
-          <select name="eenheid" aria-label="Eenheid">${EENHEDEN.map(([v, l]) => `<option value="${v}" ${h.eenheid === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+          <select name="eenheid" aria-label="Eenheid">${EENHEDEN.map(([v, l]) => `<option value="${esc(v)}" ${h.eenheid === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         </label>
         ${t.laatst ? `<p class="hint">Laatst gedaan: ${esc(datumKort(t.laatst))}</p>` : ""}
       </fieldset>
@@ -354,9 +354,9 @@ class KlusjesPanel extends HTMLElement {
         <button class="primary" type="submit">${nieuw ? "Toevoegen" : "Opslaan"}</button>
         <button class="sec-btn" type="button" data-act="sluit">Annuleren</button>
         <span class="vul"></span>
-        ${!nieuw && t.status !== "klaar" ? `<button class="sec-btn" type="button" data-act="klaar" data-id="${t.id}">✓ Klaar</button>` : ""}
-        ${!nieuw && t.status === "gepland" ? `<button class="sec-btn" type="button" data-act="naar_backlog" data-id="${t.id}">Naar backlog</button>` : ""}
-        ${!nieuw ? `<button class="wis" type="button" data-act="weg" data-id="${t.id}">Verwijderen</button>` : ""}
+        ${!nieuw && t.status !== "klaar" ? `<button class="sec-btn" type="button" data-act="klaar" data-id="${esc(t.id)}">✓ Klaar</button>` : ""}
+        ${!nieuw && t.status === "gepland" ? `<button class="sec-btn" type="button" data-act="naar_backlog" data-id="${esc(t.id)}">Naar backlog</button>` : ""}
+        ${!nieuw ? `<button class="wis" type="button" data-act="weg" data-id="${esc(t.id)}">Verwijderen</button>` : ""}
       </div>
     </form>`;
   }
@@ -374,7 +374,7 @@ class KlusjesPanel extends HTMLElement {
     return `<form data-form="plan" class="vform">
       <h2>Plannen</h2>
       <p class="zacht">${esc(t.titel)}</p>
-      <div class="chips">${opties.map(([l, d]) => `<button type="button" class="chip" data-act="zetdatum" data-v="${d}">${l}</button>`).join("")}</div>
+      <div class="chips">${opties.map(([l, d]) => `<button type="button" class="chip" data-act="zetdatum" data-v="${esc(d)}">${l}</button>`).join("")}</div>
       <div class="rij">
         <label class="veld">Datum<input type="date" name="datum" value="${esc(t.datum || iso(plusDagen(v, 1)))}" required autofocus></label>
         <label class="veld">Wie<br>${this._persoonSelect("persoon", t.persoon)}</label>
@@ -393,11 +393,11 @@ class KlusjesPanel extends HTMLElement {
     return `<form data-form="klaar" class="vform">
       <h2>Klaar ✓</h2>
       <p><b>${esc(t.titel)}</b><br><span class="zacht">↻ ${esc(herhTekst(t.herhaling))}${t.laatst ? ` · vorige keer ${esc(datumKort(t.laatst))}` : ""}</span></p>
-      <label class="veld">Volgende keer<input type="date" name="volgende" value="${voorstel}" required autofocus></label>
+      <label class="veld">Volgende keer<input type="date" name="volgende" value="${esc(voorstel)}" required autofocus></label>
       <div class="chips">
-        <button type="button" class="chip" data-act="schuif" data-v="-${stap}">−${stap === 7 ? "1 week" : "1 dag"}</button>
-        <button type="button" class="chip" data-act="zetdatum" data-v="${voorstel}">${esc(datumKort(voorstel))} (${esc(herhTekst(t.herhaling))})</button>
-        <button type="button" class="chip" data-act="schuif" data-v="${stap}">+${stap === 7 ? "1 week" : "1 dag"}</button>
+        <button type="button" class="chip" data-act="schuif" data-v="-${esc(stap)}">−${stap === 7 ? "1 week" : "1 dag"}</button>
+        <button type="button" class="chip" data-act="zetdatum" data-v="${esc(voorstel)}">${esc(datumKort(voorstel))} (${esc(herhTekst(t.herhaling))})</button>
+        <button type="button" class="chip" data-act="schuif" data-v="${esc(stap)}">+${stap === 7 ? "1 week" : "1 dag"}</button>
       </div>
       <p class="hint">Het klusje komt op die datum weer in Gepland en in de agenda.</p>
       <label class="check"><input type="checkbox" name="stop"> Niet meer herhalen (laatste keer)</label>
@@ -428,13 +428,13 @@ class KlusjesPanel extends HTMLElement {
       <div class="personen">${personen
         .map(
           (p, n) => `<div class="prij">
-          <input name="p_naam_${n}" value="${esc(p.naam)}" aria-label="Naam" placeholder="Naam">
-          <select name="p_notify_${n}" aria-label="Telefoon"><option value="">Geen melding</option>${notify
+          <input name="p_naam_${esc(n)}" value="${esc(p.naam)}" aria-label="Naam" placeholder="Naam">
+          <select name="p_notify_${esc(n)}" aria-label="Telefoon"><option value="">Geen melding</option>${notify
             .map((x) => `<option value="${esc(x)}" ${x === p.notify ? "selected" : ""}>${esc(x.replace("mobile_app_", "📱 "))}</option>`)
             .join("")}</select>
-          <label class="check klein"><input type="checkbox" name="p_ong_${n}" ${p.ongetoewezen ? "checked" : ""}> ook zonder persoon</label>
-          <button type="button" class="sec-btn klein" data-act="test" data-n="${n}" ${p.notify ? "" : "disabled"}>Test</button>
-          <button type="button" class="wis klein" data-act="p_weg" data-n="${n}" aria-label="${esc(p.naam)} verwijderen">✕</button>
+          <label class="check klein"><input type="checkbox" name="p_ong_${esc(n)}" ${p.ongetoewezen ? "checked" : ""}> ook zonder persoon</label>
+          <button type="button" class="sec-btn klein" data-act="test" data-n="${esc(n)}" ${p.notify ? "" : "disabled"}>Test</button>
+          <button type="button" class="wis klein" data-act="p_weg" data-n="${esc(n)}" aria-label="${esc(p.naam)} verwijderen">✕</button>
         </div>`
         )
         .join("")}</div>
@@ -455,10 +455,10 @@ class KlusjesPanel extends HTMLElement {
       h += `<form data-form="import" class="vform"><ul class="import">${this.import
         .map(
           (r, n) => `<li>
-          <label class="check"><input type="checkbox" name="i_${n}" ${r.bestaat_al ? "" : "checked"}> <b>${esc(r.titel)}</b></label>
+          <label class="check"><input type="checkbox" name="i_${esc(n)}" ${r.bestaat_al ? "" : "checked"}> <b>${esc(r.titel)}</b></label>
           <small class="zacht">${esc(herhTekst(r.herhaling))}${r.laatst ? ` · laatst ${esc(datumKort(r.laatst))}` : ""}${r.bestaat_al ? " · bestaat al als klusje" : ""}</small>
           <div class="rij">
-            <label class="veld">Volgende keer<input type="date" name="i_datum_${n}" value="${esc(r.volgende)}"></label>
+            <label class="veld">Volgende keer<input type="date" name="i_datum_${esc(n)}" value="${esc(r.volgende)}"></label>
             <label class="veld">Wie<br>${this._persoonSelect(`i_persoon_${n}`, "")}</label>
           </div>
         </li>`

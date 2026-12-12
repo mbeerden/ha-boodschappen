@@ -1,9 +1,12 @@
 """Alleen openbare webadressen ophalen; gevoelige acties alleen voor beheerders."""
 import asyncio
+import re
 
 import pytest
+import voluptuous as vol
 
 from custom_components.boodschappen import veilig, websocket
+from custom_components.boodschappen.eten import schoon_recept
 
 
 @pytest.mark.parametrize("url", [
@@ -53,3 +56,14 @@ def test_alleen_beheerder():
 def test_alle_beperkte_acties_bestaan():
     namen = {s["type"] for lijst in (websocket.ETEN_COMMANDS, websocket.KLUSJES_COMMANDS) for s, *_ in lijst}
     assert websocket.ALLEEN_BEHEERDER <= namen
+
+
+def test_id_van_buiten_kan_geen_html_bevatten():
+    r = schoon_recept({"id": '"><img src=x onerror=alert(1)>', "naam": "Soep", "ingredienten": ["a"], "stappen": ["b"]})
+    assert re.fullmatch(r"[A-Za-z0-9_-]+", r["id"])
+
+
+def test_datum_van_buiten_moet_een_datum_zijn():
+    assert websocket._datum("2026-12-01") == "2026-12-01"
+    with pytest.raises(vol.Invalid):
+        websocket._datum('"><img>')

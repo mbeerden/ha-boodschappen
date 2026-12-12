@@ -28,7 +28,7 @@ function zoek(products, q, max = 6) {
   return scored.sort((a, b) => b[0] - a[0]).slice(0, max).map((x) => x[1]);
 }
 
-const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
+const svg = (d) => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="${esc(d)}"/></svg>`;
 const ICOON_INFO = svg("M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z");
 const ICOON_COG = svg("M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z");
 const WINKELMODUS_KEY = "boodschappen_winkelmodus";
@@ -229,12 +229,12 @@ class BoodschappenPanel extends HTMLElement {
     tabs.innerHTML =
       d.lists
         .map(
-          (l) => `<button role="tab" data-tab="${l.id}" class="${this.tab === String(l.id) ? "on" : ""}"
+          (l) => `<button role="tab" data-tab="${esc(l.id)}" class="${this.tab === String(l.id) ? "on" : ""}"
              style="--route:${this._kleur(l.name)}"><span>${esc(l.name)}</span><b>${open(l.id) || ""}</b></button>`
         )
         .join("") +
       `<button role="tab" data-tab="bonnen" class="${this.tab === "bonnen" ? "on" : ""}"><span>Bonnetjes</span>${
-        d.queue.length ? `<b class="warn">${d.queue.length}</b>` : ""
+        d.queue.length ? `<b class="warn">${esc(d.queue.length)}</b>` : ""
       }</button>`;
 
     const bar = root.querySelector(".bar");
@@ -293,9 +293,9 @@ class BoodschappenPanel extends HTMLElement {
         .map((f) =>
           edit
             ? `<span class="favchip edit ${f.pinned ? "pin" : ""}">${esc(f.name)}
-                 <button data-act="favpin" data-pid="${f.id}" data-pinned="${f.pinned ? 1 : 0}" aria-label="${f.pinned ? "Losmaken" : "Vastpinnen"}: ${esc(f.name)}">${f.pinned ? "Losmaken" : "Vastpinnen"}</button>
-                 <button data-act="favhide" data-pid="${f.id}" aria-label="Verbergen: ${esc(f.name)}">Verbergen</button></span>`
-            : `<button class="favchip ${f.pinned ? "pin" : ""}" data-act="favadd" data-pid="${f.id}" data-amount="${f.amount}"
+                 <button data-act="favpin" data-pid="${esc(f.id)}" data-pinned="${f.pinned ? 1 : 0}" aria-label="${f.pinned ? "Losmaken" : "Vastpinnen"}: ${esc(f.name)}">${f.pinned ? "Losmaken" : "Vastpinnen"}</button>
+                 <button data-act="favhide" data-pid="${esc(f.id)}" aria-label="Verbergen: ${esc(f.name)}">Verbergen</button></span>`
+            : `<button class="favchip ${f.pinned ? "pin" : ""}" data-act="favadd" data-pid="${esc(f.id)}" data-amount="${esc(f.amount)}"
                  aria-label="${esc(f.name)} toevoegen">${esc(f.name)}${f.amount !== 1 ? ` <b>×${fmtNum(f.amount)}</b>` : ""}</button>`
         )
         .join("")}</div>`;
@@ -330,7 +330,7 @@ class BoodschappenPanel extends HTMLElement {
       html += `<ol class="route">${groepen
         .map(
           (grp) => `<li class="stop">
-            <h2><span>${esc(vakNaam(grp.g))}</span><small>${grp.items.length}</small></h2>
+            <h2><span>${esc(vakNaam(grp.g))}</span><small>${esc(grp.items.length)}</small></h2>
             <ul>${grp.items.map((i) => this._item(i)).join("")}</ul>
           </li>`
         )
@@ -391,14 +391,14 @@ class BoodschappenPanel extends HTMLElement {
               i.product_id
                 ? ""
                 : `<small class="geen-vrd">Geen Grocy-product: telt niet mee in de voorraad.
-                   <button class="link inline" data-act="maakprod" data-id="${i.id}" data-naam="${esc(i.name)}">Product maken</button></small>`
+                   <button class="link inline" data-act="maakprod" data-id="${esc(i.id)}" data-naam="${esc(i.name)}">Product maken</button></small>`
             }</span>
             <span class="stepper">
-              <button data-act="min" data-id="${i.id}" data-amount="${i.amount}" ${i.amount <= 1 ? "disabled" : ""} aria-label="Minder ${esc(i.name)}">−</button>
+              <button data-act="min" data-id="${esc(i.id)}" data-amount="${esc(i.amount)}" ${i.amount <= 1 ? "disabled" : ""} aria-label="Minder ${esc(i.name)}">−</button>
               <span class="n">${fmtNum(i.amount)}</span>
-              <button data-act="plus" data-id="${i.id}" data-amount="${i.amount}" aria-label="Meer ${esc(i.name)}">+</button>
+              <button data-act="plus" data-id="${esc(i.id)}" data-amount="${esc(i.amount)}" aria-label="Meer ${esc(i.name)}">+</button>
             </span>
-            <button class="terug" data-act="vink" data-id="${i.id}" data-done="0" aria-label="${esc(i.name)} terug op de lijst" title="Terug op de lijst">↩</button>
+            <button class="terug" data-act="vink" data-id="${esc(i.id)}" data-done="0" aria-label="${esc(i.name)} terug op de lijst" title="Terug op de lijst">↩</button>
           </li>`
         )
         .join("")}</ul>`;
@@ -406,13 +406,13 @@ class BoodschappenPanel extends HTMLElement {
     html += `<button class="sec-btn vergeten" data-act="toevoegen">+ Iets vergeten af te vinken</button>`;
     if (open.length) {
       html += `<section class="mandje ${this.lijstOpen ? "open" : ""}">
-        <button class="kop" data-act="lijstopen" aria-expanded="${this.lijstOpen}">Nog op je lijst <b>${open.length}</b></button>
+        <button class="kop" data-act="lijstopen" aria-expanded="${esc(this.lijstOpen)}">Nog op je lijst <b>${esc(open.length)}</b></button>
         ${
           this.lijstOpen
             ? `<p class="hint">Tik op een product dat je toch hebt gekocht.</p>
                <ul>${open
                  .map(
-                   (i) => `<li class="item"><button class="vink" data-act="vink" data-id="${i.id}" data-done="1" aria-label="${esc(i.name)} in je mandje">
+                   (i) => `<li class="item"><button class="vink" data-act="vink" data-id="${esc(i.id)}" data-done="1" aria-label="${esc(i.name)} in je mandje">
                        <span class="box" aria-hidden="true"></span><span class="txt"><span class="naam">${esc(i.name)}</span></span></button>
                        <span class="n">${fmtNum(i.amount)}</span></li>`
                  )
@@ -455,7 +455,7 @@ class BoodschappenPanel extends HTMLElement {
         favs.length
           ? `<div class="favkop"><span>Vaak gekocht</span></div>
              <div class="chips-wrap">${favs
-               .map((f) => `<button class="favchip ${f.pinned ? "pin" : ""}" data-act="mkies" data-pid="${f.id}" data-amount="${f.amount}">${esc(f.name)}${
+               .map((f) => `<button class="favchip ${f.pinned ? "pin" : ""}" data-act="mkies" data-pid="${esc(f.id)}" data-amount="${esc(f.amount)}">${esc(f.name)}${
                  f.amount !== 1 ? ` <b>×${fmtNum(f.amount)}</b>` : ""}</button>`)
                .join("")}</div>`
           : ""
@@ -473,7 +473,7 @@ class BoodschappenPanel extends HTMLElement {
     const res = q.length >= 2 ? zoek(this.data.products, q, 6) : [];
     const exact = res.some((p) => norm(p.name) === norm(q));
     box.innerHTML =
-      res.map((p) => `<button role="option" data-act="mkies" data-pid="${p.id}">${esc(p.name)}</button>`).join("") +
+      res.map((p) => `<button role="option" data-act="mkies" data-pid="${esc(p.id)}">${esc(p.name)}</button>`).join("") +
       (q.trim().length >= 2 && !exact && !this.modal?.done
         ? `<button class="nieuwprod" data-act="mnieuw" data-naam="${esc(q.trim())}">+ Nieuw product: ${esc(q.trim())}</button>`
         : "");
@@ -557,7 +557,7 @@ class BoodschappenPanel extends HTMLElement {
     const c = this.data.coupons || {};
     if (!this._isLidl(lid) || !c.kan || !(c.te_activeren || c.zelf_kiezen)) return "";
     return `<div class="coupons">
-      <span>🎟 ${c.te_activeren ? `<b>${c.te_activeren}</b> coupons nog niet geactiveerd` : "Gewone coupons zijn geactiveerd"}${
+      <span>🎟 ${c.te_activeren ? `<b>${esc(c.te_activeren)}</b> coupons nog niet geactiveerd` : "Gewone coupons zijn geactiveerd"}${
         c.zelf_kiezen ? ` <small>· ${c.zelf_kiezen} keuzecoupons kies je zelf in de Lidl-app</small>` : ""}</span>
       ${c.te_activeren ? `<button class="primary klein" data-act="coupons">Activeer</button>` : ""}
     </div>`;
@@ -617,15 +617,15 @@ class BoodschappenPanel extends HTMLElement {
         </div>
         <div class="deal-knoppen">
           ${a.op_lijst ? `<span class="op-lijst">✓ op lijst</span>` : `
-            ${meer ? `<button class="primary klein" data-act="dealadd" data-pid="${a.product_id}" data-amount="${a.advies}" title="Inslaan">Inslaan ${fmtNum(a.advies)}</button>` : ""}
-            <button class="sec-btn klein" data-act="dealadd" data-pid="${a.product_id}" data-amount="${a.gewoon}">+${fmtNum(a.gewoon)}</button>`}
+            ${meer ? `<button class="primary klein" data-act="dealadd" data-pid="${esc(a.product_id)}" data-amount="${esc(a.advies)}" title="Inslaan">Inslaan ${fmtNum(a.advies)}</button>` : ""}
+            <button class="sec-btn klein" data-act="dealadd" data-pid="${esc(a.product_id)}" data-amount="${esc(a.gewoon)}">+${fmtNum(a.gewoon)}</button>`}
           <button class="link fout-koppeling" data-act="dealfout" data-key="${esc(a.key)}" aria-label="Klopt niet: ${esc(a.titel || "")} is geen ${esc(a.product)}" title="Deze koppeling nooit meer tonen">Klopt niet</button>
           <button class="link x" data-act="dealnee" data-key="${esc(a.key)}" aria-label="Niet nu: ${esc(a.product)}" title="Niet nu">×</button>
         </div>
       </li>`;
     };
     const open = this.dealsOpen;
-    const kopTekst = goed.length ? `Aanbiedingen <b>${goed.length}</b>` : `Aanbiedingen <span class="zacht">${alle.length ? "geen voordeel" : "niets gevonden"}</span>`;
+    const kopTekst = goed.length ? `Aanbiedingen <b>${esc(goed.length)}</b>` : `Aanbiedingen <span class="zacht">${alle.length ? "geen voordeel" : "niets gevonden"}</span>`;
     let body = "";
     if (open) {
       const fouten = Object.entries(info.fout || {}).map(([w, f]) => `<p class="deal-info fout-tekst">⚠ ${esc(w)}: ${esc(f)}</p>`).join("");
@@ -636,22 +636,22 @@ class BoodschappenPanel extends HTMLElement {
         body += `<button class="link meer" data-act="dealsalles">${this.dealsAlles ? "Verberg" : "Toon"} ${mat.length} zonder voordeel</button>`;
     }
     return `<section class="deals ${open ? "open" : ""}">
-      <button class="kop" data-act="deals" aria-expanded="${open}">${kopTekst}</button>${body}</section>`;
+      <button class="kop" data-act="deals" aria-expanded="${esc(open)}">${kopTekst}</button>${body}</section>`;
   }
 
   _item(i) {
     // winkelmodus: geen tekst onder de naam; extra tekst achter de ⓘ, aanpassen achter het tandwiel
     const note = i.note && !this.winkel ? `<small>${esc(i.note)}</small>` : "";
     const infoKnop = this.winkel && i.note && !i.done
-      ? `<button class="info" data-act="notitie" data-id="${i.id}" aria-label="Extra informatie bij ${esc(i.name)}" title="${esc(i.note)}">${ICOON_INFO}</button>`
+      ? `<button class="info" data-act="notitie" data-id="${esc(i.id)}" aria-label="Extra informatie bij ${esc(i.name)}" title="${esc(i.note)}">${ICOON_INFO}</button>`
       : this.winkel && !i.done ? `<span class="info leeg" aria-hidden="true"></span>` : "";
     const extra = i.done
       ? ""
       : i.product_id
-      ? `${infoKnop}<button class="info" data-act="info" data-pid="${i.product_id}" aria-label="${esc(i.name)} aanpassen" title="Product aanpassen">${ICOON_COG}</button>`
-      : `${infoKnop}<button class="info nieuw" data-act="maakprod" data-id="${i.id}" data-naam="${esc(i.name)}" aria-label="Maak product van ${esc(i.name)}" title="Product aanmaken (vak en winkel)">+</button>`;
+      ? `${infoKnop}<button class="info" data-act="info" data-pid="${esc(i.product_id)}" aria-label="${esc(i.name)} aanpassen" title="Product aanpassen">${ICOON_COG}</button>`
+      : `${infoKnop}<button class="info nieuw" data-act="maakprod" data-id="${esc(i.id)}" data-naam="${esc(i.name)}" aria-label="Maak product van ${esc(i.name)}" title="Product aanmaken (vak en winkel)">+</button>`;
     return `<li class="item ${i.done ? "done" : ""}">
-      <button class="vink" data-act="vink" data-id="${i.id}" data-done="${i.done ? 0 : 1}" aria-pressed="${i.done}"
+      <button class="vink" data-act="vink" data-id="${esc(i.id)}" data-done="${i.done ? 0 : 1}" aria-pressed="${esc(i.done)}"
         aria-label="${esc(i.name)} ${i.done ? "terugzetten" : "afvinken"}">
         <span class="box" aria-hidden="true"></span>
         <span class="txt"><span class="naam">${esc(i.name)}${!i.done && this._actieOp && this._actieOp.has(i.product_id) ? ` <span class="tag-actie" title="${esc(this._actieOp.get(i.product_id).actie || "in de aanbieding")}">actie</span>` : ""}</span>${note}</span>
@@ -660,12 +660,12 @@ class BoodschappenPanel extends HTMLElement {
         i.done
           ? `<span class="n">${fmtNum(i.amount)}</span>`
           : this.winkel
-          ? `<button class="aantal ${Number(i.amount) !== 1 ? "meer" : ""}" data-act="aantal" data-id="${i.id}" data-amount="${i.amount}"
+          ? `<button class="aantal ${Number(i.amount) !== 1 ? "meer" : ""}" data-act="aantal" data-id="${esc(i.id)}" data-amount="${esc(i.amount)}"
                aria-label="Aantal ${esc(i.name)}: ${fmtNum(i.amount)}. Tik om te kiezen, of veeg omhoog of omlaag." title="Tik of veeg om het aantal te wijzigen">×${fmtNum(i.amount)}</button>`
           : `<span class="stepper">
-              <button data-act="min" data-id="${i.id}" data-amount="${i.amount}" aria-label="Minder ${esc(i.name)}">−</button>
+              <button data-act="min" data-id="${esc(i.id)}" data-amount="${esc(i.amount)}" aria-label="Minder ${esc(i.name)}">−</button>
               <span class="n">${fmtNum(i.amount)}</span>
-              <button data-act="plus" data-id="${i.id}" data-amount="${i.amount}" aria-label="Meer ${esc(i.name)}">+</button>
+              <button data-act="plus" data-id="${esc(i.id)}" data-amount="${esc(i.amount)}" aria-label="Meer ${esc(i.name)}">+</button>
             </span>`
       }${extra}
     </li>`;
@@ -736,7 +736,7 @@ class BoodschappenPanel extends HTMLElement {
     bak.innerHTML = `<div class="wiel" role="dialog" aria-label="Aantal kiezen">
         <div class="wielrol" tabindex="0" aria-label="Aantal">
           <div class="wielpad"></div>${waarden
-            .map((v) => `<div class="wielwaarde ${v === 0 ? "nul" : ""}" data-v="${v}">${v === 0 ? "0 · weg" : fmtNum(v)}</div>`)
+            .map((v) => `<div class="wielwaarde ${v === 0 ? "nul" : ""}" data-v="${esc(v)}">${v === 0 ? "0 · weg" : fmtNum(v)}</div>`)
             .join("")}<div class="wielpad"></div>
         </div>
         <div class="wielband" aria-hidden="true"></div>
@@ -814,13 +814,13 @@ class BoodschappenPanel extends HTMLElement {
         .map(([s, n]) => `<span class="chip ${STATUS[s]?.[1] || ""}">${n} ${esc((STATUS[s]?.[0] || s).toLowerCase())}</span>`)
         .join("");
       html += `<article class="bon ${open ? "open" : ""}">
-        <button class="bonkop" data-act="bon" data-id="${b.id}" aria-expanded="${!!open}">
+        <button class="bonkop" data-act="bon" data-id="${esc(b.id)}" aria-expanded="${!!open}">
           <span class="w">${esc(b.winkel)}</span><span class="d">${esc(b.datum || (b.verwerkt || "").slice(0, 10))}</span>
           <span class="t">${euro(b.totaal)}</span>
           <span class="chips">${samenv}</span>
         </button>
         ${open && b.regels.some((r) => r.status === "los" || r.status === "deels")
-          ? `<button class="sec-btn klein bonlos" data-act="bonpopup" data-id="${b.id}">Niet afgevinkt: kiezen wat in de voorraad moet</button>` : ""}
+          ? `<button class="sec-btn klein bonlos" data-act="bonpopup" data-id="${esc(b.id)}">Niet afgevinkt: kiezen wat in de voorraad moet</button>` : ""}
         ${open ? `<ul class="regels">${b.regels.map((r) => this._bonregel(b, r)).join("")}</ul>` : ""}
       </article>`;
     }
@@ -843,10 +843,10 @@ class BoodschappenPanel extends HTMLElement {
         <span class="chip ${st[1]}">${esc(st[0])}</span>
         <span class="doel">${doel}</span>
         ${(r.status === "los" || r.status === "deels") && r.product_id
-          ? `<button class="sec-btn klein" data-act="bonboek" data-bon="${b.id}" data-line="${r.id}" title="${fmtNum(r.rest)} in de voorraad boeken">Boek ${fmtNum(r.rest)}</button>` : ""}
-        ${r.status !== "te koppelen" ? `<button class="link" data-act="herkoppel" data-bon="${b.id}" data-line="${r.id}">${editing ? "Annuleren" : "Wijzigen"}</button>` : ""}
+          ? `<button class="sec-btn klein" data-act="bonboek" data-bon="${esc(b.id)}" data-line="${esc(r.id)}" title="${fmtNum(r.rest)} in de voorraad boeken">Boek ${fmtNum(r.rest)}</button>` : ""}
+        ${r.status !== "te koppelen" ? `<button class="link" data-act="herkoppel" data-bon="${esc(b.id)}" data-line="${esc(r.id)}">${editing ? "Annuleren" : "Wijzigen"}</button>` : ""}
       </div>
-      ${editing ? this._kiezer({ key: `e:${b.id}:${r.id}`, suggestie: r.grocy_naam || r.tekst, factor: r.factor || 1, mode: "herkoppel", bon: b.id, line: r.id, totaal: r.totaal }) : ""}
+      ${editing ? this._kiezer({ key: `e:${esc(b.id)}:${esc(r.id)}`, suggestie: r.grocy_naam || r.tekst, factor: r.factor || 1, mode: "herkoppel", bon: b.id, line: r.id, totaal: r.totaal }) : ""}
     </li>`;
   }
 
@@ -857,26 +857,26 @@ class BoodschappenPanel extends HTMLElement {
         <span class="bedrag">${fmtNum(q.aantal)} · ${euro(q.totaal)}</span>
       </div>
       <p class="meta">${esc(q.winkel)}${q.datum ? `, ${esc(q.datum)}` : ""}${q.suggestie && norm(q.suggestie) !== norm(q.tekst) ? ` — uitgelezen als “${esc(q.suggestie)}”` : ""}</p>
-      ${this._kiezer({ key: `q:${q.id}`, suggestie: q.suggestie, factor: q.factor || 1, mode: "queue", qid: q.id })}
+      ${this._kiezer({ key: `q:${esc(q.id)}`, suggestie: q.suggestie, factor: q.factor || 1, mode: "queue", qid: q.id })}
     </article>`;
   }
 
   _kiezer(o) {
-    const groups = this.data.groups.map((g) => `<option value="${g.id}">${esc(vakNaam(g.name))}</option>`).join("");
+    const groups = this.data.groups.map((g) => `<option value="${esc(g.id)}">${esc(vakNaam(g.name))}</option>`).join("");
     const kandidaten = zoek(this.data.products, o.suggestie, 4);
-    return `<div class="kiezer" data-key="${esc(o.key)}" data-mode="${o.mode}" data-qid="${esc(o.qid || "")}" data-bon="${esc(o.bon || "")}" data-line="${esc(o.line || "")}">
+    return `<div class="kiezer" data-key="${esc(o.key)}" data-mode="${esc(o.mode)}" data-qid="${esc(o.qid || "")}" data-bon="${esc(o.bon || "")}" data-line="${esc(o.line || "")}">
       <label class="veld">Product in Grocy
         <input class="pzoek" type="text" autocomplete="off" value="" placeholder="Zoek product…">
       </label>
       <div class="kandidaten">${kandidaten
-        .map((p) => `<button class="kand" data-act="kies" data-pid="${p.id}">${esc(p.name)}</button>`)
+        .map((p) => `<button class="kand" data-act="kies" data-pid="${esc(p.id)}">${esc(p.name)}</button>`)
         .join("")}</div>
       <label class="veld klein">Stuks per bonregel
         <input class="factor" type="number" min="0.01" step="any" inputmode="decimal" value="${fmtNum(o.factor)}">
       </label>
       <p class="hint">Bijv. 6 als één regel op de bon een doosje van 6 eieren is.</p>
       ${o.mode === "herkoppel" ? `<label class="veld klein">Bedrag op de bon (€)
-        <input class="btotaal" type="number" step="0.01" inputmode="decimal" value="${o.totaal ?? ""}" data-oud="${o.totaal ?? ""}">
+        <input class="btotaal" type="number" step="0.01" inputmode="decimal" value="${esc(o.totaal ?? "")}" data-oud="${esc(o.totaal ?? "")}">
       </label>
       <p class="hint">Alleen aanpassen als het bedrag verkeerd is uitgelezen (bijv. een actiekorting). Kies daarna het product, of tik op het huidige product om alleen het bedrag te corrigeren.</p>` : ""}
       <div class="knoppen">
@@ -907,7 +907,7 @@ class BoodschappenPanel extends HTMLElement {
     const res = q.length >= 2 ? zoek(this.data.products, q, 5) : [];
     const exact = res.some((p) => norm(p.name) === norm(q));
     box.innerHTML =
-      res.map((p) => `<button role="option" data-act="sugg" data-pid="${p.id}">${esc(p.name)}</button>`).join("") +
+      res.map((p) => `<button role="option" data-act="sugg" data-pid="${esc(p.id)}">${esc(p.name)}</button>`).join("") +
       (q.trim().length >= 2 && !exact
         ? `<button class="nieuwprod" data-act="nieuwprod" data-naam="${esc(q.trim())}">+ Nieuw product: ${esc(q.trim())}</button>`
         : "");
@@ -921,7 +921,7 @@ class BoodschappenPanel extends HTMLElement {
       const k = t.closest(".kiezer");
       const res = zoek(this.data.products, t.value || "", 6);
       k.querySelector(".kandidaten").innerHTML = res
-        .map((p) => `<button class="kand" data-act="kies" data-pid="${p.id}">${esc(p.name)}</button>`)
+        .map((p) => `<button class="kand" data-act="kies" data-pid="${esc(p.id)}">${esc(p.name)}</button>`)
         .join("");
     }
   }
@@ -956,7 +956,7 @@ class BoodschappenPanel extends HTMLElement {
   // ---------------------------------------------------------------- productvensters
   _opties(lijst, gekozen, leeg) {
     return (leeg ? `<option value="">${esc(leeg)}</option>` : "") +
-      lijst.map((x) => `<option value="${x.id}" ${Number(gekozen) === Number(x.id) ? "selected" : ""}>${esc(x.label || x.name)}</option>`).join("");
+      lijst.map((x) => `<option value="${esc(x.id)}" ${Number(gekozen) === Number(x.id) ? "selected" : ""}>${esc(x.label || x.name)}</option>`).join("");
   }
 
   _toonModal(html) {
@@ -1045,7 +1045,7 @@ class BoodschappenPanel extends HTMLElement {
       <label class="veld">Vak (looproute) <select class="d-groep">${this._opties(this._groepen(), p.group_id, "— geen —")}</select></label>
       <label class="veld">Winkel <select class="d-winkel">${this._opties(this.data.winkels || [], p.winkel_id, "— geen —")}</select></label>
       <div class="rij3">
-        <label class="veld klein">In huis <input class="d-voorraad" type="number" min="0" step="any" inputmode="decimal" value="${fmtNum(p.voorraad)}" data-oud="${p.voorraad}"></label>
+        <label class="veld klein">In huis <input class="d-voorraad" type="number" min="0" step="any" inputmode="decimal" value="${fmtNum(p.voorraad)}" data-oud="${esc(p.voorraad)}"></label>
         <label class="veld klein">Minimum <input class="d-min" type="number" min="0" step="any" inputmode="decimal" value="${fmtNum(p.min_stock)}"></label>
         <label class="veld klein">Elke week <input class="d-week" type="number" min="0" step="any" inputmode="decimal" value="${fmtNum(p.wekelijks)}"></label>
       </div>
@@ -1174,7 +1174,7 @@ class BoodschappenPanel extends HTMLElement {
         if (!it) return;
         this.modal = { soort: "notitie" };
         return this._toonModal(`<h2>${esc(it.name)}</h2><p class="notitietekst">${esc(it.note || "")}</p>
-          <div class="knoppen">${it.product_id ? `<button class="sec-btn" data-act="info" data-pid="${it.product_id}">Product aanpassen</button>` : ""}
+          <div class="knoppen">${it.product_id ? `<button class="sec-btn" data-act="info" data-pid="${esc(it.product_id)}">Product aanpassen</button>` : ""}
           <span class="vul"></span><button class="primary" data-act="modsluit">Sluiten</button></div>`);
       }
       case "modsluit":

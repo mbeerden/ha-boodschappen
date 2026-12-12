@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 import logging
 from typing import Any
 
@@ -14,6 +15,17 @@ from .api import GrocyError
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _datum(v: Any) -> str:
+    try:
+        return date.fromisoformat(str(v)).isoformat()
+    except ValueError as err:
+        raise vol.Invalid("Ongeldige datum") from err
+
+
+def _dag(d: dict) -> dict:
+    return {**d, "datum": _datum(d.get("datum"))}
 
 
 def _coordinator(hass: HomeAssistant):
@@ -345,9 +357,9 @@ async def _e_dag_inplannen(e, msg, stuur):
 
 
 ETEN_STREAMS = [
-    ({vol.Required("type"): "boodschappen/eten_dag_opties", vol.Required("datum"): str, vol.Optional("filters"): dict,
+    ({vol.Required("type"): "boodschappen/eten_dag_opties", vol.Required("datum"): _datum, vol.Optional("filters"): dict,
       vol.Optional("aanwezig"): vol.Any(None, [str])}, _e_dag_opties, True),
-    ({vol.Required("type"): "boodschappen/eten_dag_inplannen", vol.Required("datum"): str, vol.Required("keuze"): dict,
+    ({vol.Required("type"): "boodschappen/eten_dag_inplannen", vol.Required("datum"): _datum, vol.Required("keuze"): dict,
       vol.Optional("lijst"): bool, vol.Optional("aanwezig"): vol.Any(None, [str])}, _e_dag_inplannen, False),
 ]
 
@@ -530,10 +542,10 @@ ETEN_COMMANDS = [
     ({vol.Required("type"): "boodschappen/eten_bron_zoek", vol.Optional("bron"): vol.Any(None, str),
       vol.Optional("vraag"): vol.Any(None, str), vol.Optional("ai"): bool}, _e_bron_zoek, False),
     ({vol.Required("type"): "boodschappen/eten_koppel", vol.Required("recept_id"): str}, _e_koppel, False),
-    ({vol.Required("type"): "boodschappen/eten_voorstel", vol.Required("dagen"): [dict],
+    ({vol.Required("type"): "boodschappen/eten_voorstel", vol.Required("dagen"): [vol.All(dict, _dag)],
       vol.Optional("wens"): vol.Any(None, str)}, _e_voorstel, False),
-    ({vol.Required("type"): "boodschappen/eten_dagen", vol.Required("van"): str, vol.Required("tot"): str}, _e_dagen, False),
-    ({vol.Required("type"): "boodschappen/eten_voorstel_dag", vol.Required("datum"): str,
+    ({vol.Required("type"): "boodschappen/eten_dagen", vol.Required("van"): _datum, vol.Required("tot"): _datum}, _e_dagen, False),
+    ({vol.Required("type"): "boodschappen/eten_voorstel_dag", vol.Required("datum"): _datum,
       vol.Optional("wens"): vol.Any(None, str)}, _e_voorstel_dag, False),
     ({vol.Required("type"): "boodschappen/eten_benodigd", vol.Required("plan_ids"): [str]}, _e_benodigd, False),
     ({vol.Required("type"): "boodschappen/eten_ingredient", vol.Required("plan_ids"): [str], vol.Required("recept_id"): str,
@@ -546,27 +558,27 @@ ETEN_COMMANDS = [
       vol.Optional("regels"): [dict], vol.Optional("los"): [dict]}, _e_lijst_toevoegen, False),
     ({vol.Required("type"): "boodschappen/eten_feedback", vol.Optional("recept_id"): vol.Any(None, str),
       vol.Optional("titel"): vol.Any(None, str), vol.Required("soort"): str, vol.Optional("aan"): bool}, _e_feedback, False),
-    ({vol.Required("type"): "boodschappen/eten_voorstel_wijzig", vol.Required("datum"): str,
+    ({vol.Required("type"): "boodschappen/eten_voorstel_wijzig", vol.Required("datum"): _datum,
       vol.Required("velden"): dict}, _e_voorstel_wijzig, False),
     ({vol.Required("type"): "boodschappen/eten_voorstel_weg"}, _e_voorstel_weg, False),
     ({vol.Required("type"): "boodschappen/eten_goedkeuren"}, _e_goedkeuren, False),
-    ({vol.Required("type"): "boodschappen/eten_plan", vol.Required("datum"): str, vol.Optional("plan_id"): vol.Any(None, str),
+    ({vol.Required("type"): "boodschappen/eten_plan", vol.Required("datum"): _datum, vol.Optional("plan_id"): vol.Any(None, str),
       vol.Optional("velden"): dict}, _e_plan, False),
     ({vol.Required("type"): "boodschappen/eten_plan_weg", vol.Required("plan_id"): str}, _e_plan_weg, False),
-    ({vol.Required("type"): "boodschappen/eten_overnemen", vol.Required("datum"): str, vol.Optional("uid"): vol.Any(None, str),
+    ({vol.Required("type"): "boodschappen/eten_overnemen", vol.Required("datum"): _datum, vol.Optional("uid"): vol.Any(None, str),
       vol.Optional("recept_id"): vol.Any(None, str), vol.Optional("titel"): vol.Any(None, str),
       vol.Optional("velden"): dict}, _e_overnemen, False),
-    ({vol.Required("type"): "boodschappen/eten_dag_aanpassen", vol.Required("datum"): str,
+    ({vol.Required("type"): "boodschappen/eten_dag_aanpassen", vol.Required("datum"): _datum,
       vol.Optional("wens"): vol.Any(None, str), vol.Optional("plan_id"): vol.Any(None, str)}, _e_dag_aanpassen, False),
-    ({vol.Required("type"): "boodschappen/eten_suggestie_toepassen", vol.Required("datum"): str}, _e_sug_toepassen, False),
-    ({vol.Required("type"): "boodschappen/eten_suggestie_weg", vol.Required("datum"): str}, _e_sug_weg, False),
+    ({vol.Required("type"): "boodschappen/eten_suggestie_toepassen", vol.Required("datum"): _datum}, _e_sug_toepassen, False),
+    ({vol.Required("type"): "boodschappen/eten_suggestie_weg", vol.Required("datum"): _datum}, _e_sug_weg, False),
     ({vol.Required("type"): "boodschappen/eten_historie", vol.Required("items"): [dict]}, _e_historie, False),
     ({vol.Required("type"): "boodschappen/eten_op_lijst", vol.Required("plan_ids"): [str]}, _e_lijst, False),
     ({vol.Required("type"): "boodschappen/eten_beoordeel", vol.Required("plan_id"): str, vol.Required("persoon"): str,
       vol.Optional("score"): vol.Any(None, vol.All(int, vol.Range(min=1, max=5))),
       vol.Optional("opmerking"): vol.Any(None, str)}, _e_beoordeel, False),
     ({vol.Required("type"): "boodschappen/eten_instellingen", vol.Required("instellingen"): dict}, _e_instellingen, False),
-    ({vol.Required("type"): "boodschappen/eten_dag_opties_weg", vol.Required("datum"): str}, _e_dag_opties_weg, False),
+    ({vol.Required("type"): "boodschappen/eten_dag_opties_weg", vol.Required("datum"): _datum}, _e_dag_opties_weg, False),
     ({vol.Required("type"): "boodschappen/eten_index_vernieuwen", vol.Optional("naam"): vol.Any(None, str)}, _e_index_vernieuwen, False),
 ]
 

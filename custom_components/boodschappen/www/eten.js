@@ -284,7 +284,7 @@ class EtenPanel extends HTMLElement {
       const p = plan[ds];
       const ex = extern[ds] || [];
       const klasse = ds === vandaag ? "vandaag" : ds < vandaag ? "voorbij" : "";
-      html += `<li class="dag ${klasse}">
+      html += `<li class="dag ${esc(klasse)}">
         <div class="dagkop"><span class="dn">${esc(dagNaam(ds))}</span><span class="dd">${esc(datumKort(ds))}${ds === vandaag ? " · vandaag" : ""}</span></div>
         ${this._dagInhoud(ds, p, null, ex, vandaag)}
       </li>`;
@@ -303,24 +303,24 @@ class EtenPanel extends HTMLElement {
     if (p && p.geen) {
       return `<div class="maaltijd geen">
           <div class="mtitel"><span class="t">${esc(p.titel || "Geen maaltijd")}</span><small>we koken niet</small></div>
-          <div class="mknoppen"><button class="sec-btn" data-act="plan" data-datum="${ds}">Wijzig</button></div>
+          <div class="mknoppen"><button class="sec-btn" data-act="plan" data-datum="${esc(ds)}">Wijzig</button></div>
         </div>${ds >= vandaag ? this._suggestie(ds) || this._aanpasBlok(ds, p.id) : ""}`;
     }
     if (p) {
       const r = p.recept_id ? this.recept(p.recept_id) : null;
       const meta = [p.kookt ? `kookt: ${esc(p.kookt)}` : "", p.porties ? `${fmtNum(p.porties)} porties` : "",
-        p.vriezer ? `${fmtNum(p.vriezer)} naar vriezer` : "", r?.tijd ? `${r.tijd} min` : "",
+        p.vriezer ? `${fmtNum(p.vriezer)} naar vriezer` : "", r?.tijd ? `${esc(r.tijd)} min` : "",
         p.boodschappen === false ? "geen boodschappen" : ""].filter(Boolean).join(" · ");
       const beoordeel = ds <= vandaag && (this.d.instellingen.personen || []).length ? this._beoordeling(p) : "";
       return `<div class="maaltijd">
-          <button class="mtitel" ${r ? `data-act="open" data-id="${r.id}"` : `data-act="plan" data-datum="${ds}"`}>
+          <button class="mtitel" ${r ? `data-act="open" data-id="${esc(r.id)}"` : `data-act="plan" data-datum="${esc(ds)}"`}>
             <span class="t">${esc(p.titel)}</span>${meta ? `<small>${meta}</small>` : ""}
             ${!p.recept_id ? `<small class="zacht">geen recept gekoppeld</small>` : ""}
           </button>
           <div class="mknoppen">
-            ${r ? `<button class="sec-btn" data-act="koken" data-id="${r.id}">Koken</button>` : ""}
-            ${r && ds >= vandaag && p.boodschappen !== false ? `<button class="sec-btn" data-act="boodschappen" data-id="${p.id}">🛒 Boodschappen</button>` : ""}
-            <button class="sec-btn" data-act="plan" data-datum="${ds}">Wijzig</button>
+            ${r ? `<button class="sec-btn" data-act="koken" data-id="${esc(r.id)}">Koken</button>` : ""}
+            ${r && ds >= vandaag && p.boodschappen !== false ? `<button class="sec-btn" data-act="boodschappen" data-id="${esc(p.id)}">🛒 Boodschappen</button>` : ""}
+            <button class="sec-btn" data-act="plan" data-datum="${esc(ds)}">Wijzig</button>
           </div>
         </div>${ds >= vandaag && p.boodschappen !== false && r && !p.op_lijst ? `<p class="hint">Boodschappen staan nog niet op de lijst.</p>` : ""}${ds >= vandaag ? this._suggestie(ds) || this._aanpasBlok(ds, p.id) : ""}${beoordeel}`;
     }
@@ -328,27 +328,27 @@ class EtenPanel extends HTMLElement {
     for (const e of ex) {
       html += `<div class="extern"><div><span class="t">${esc(e.titel)}</span><small>staat in de agenda</small></div>
         <div class="mknoppen">
-          <button class="sec-btn" data-act="geenmaaltijd" data-datum="${ds}" data-uid="${esc(e.uid || "")}">Geen maaltijd</button>
-          <button class="sec-btn" data-act="plan" data-datum="${ds}">Koppel recept</button>
+          <button class="sec-btn" data-act="geenmaaltijd" data-datum="${esc(ds)}" data-uid="${esc(e.uid || "")}">Geen maaltijd</button>
+          <button class="sec-btn" data-act="plan" data-datum="${esc(ds)}">Koppel recept</button>
         </div></div>`;
     }
     if (!ex.length)
-      html += `<div class="leegrij"><button class="leegdag" data-act="plan" data-datum="${ds}">+ Plan een maaltijd</button>
-        ${ds >= vandaag ? `<button class="link" data-act="dagstart" data-datum="${ds}">✨ Stel voor</button>` : ""}
-        <button class="link" data-act="geenmaaltijd" data-datum="${ds}">Geen maaltijd</button></div>`;
+      html += `<div class="leegrij"><button class="leegdag" data-act="plan" data-datum="${esc(ds)}">+ Plan een maaltijd</button>
+        ${ds >= vandaag ? `<button class="link" data-act="dagstart" data-datum="${esc(ds)}">✨ Stel voor</button>` : ""}
+        <button class="link" data-act="geenmaaltijd" data-datum="${esc(ds)}">Geen maaltijd</button></div>`;
     if (ds >= vandaag) html += this._suggestie(ds) || this._aanpasBlok(ds, null);
     return html;
   }
 
   _receptOpties(gekozen, leegTekst = "— eigen titel, zonder recept —", concept = null) {
     return `<option value="">${esc(leegTekst)}</option>` +
-      (concept ? `<option value="${concept.id}" ${concept.id === gekozen ? "selected" : ""}>✨ ${esc(concept.naam)} (nieuw recept)</option>` : "") +
-      this.recepten.map((r) => `<option value="${r.id}" ${r.id === gekozen ? "selected" : ""}>${esc(r.naam)}${r.vega ? " 🌱" : ""}</option>`).join("");
+      (concept ? `<option value="${esc(concept.id)}" ${concept.id === gekozen ? "selected" : ""}>✨ ${esc(concept.naam)} (nieuw recept)</option>` : "") +
+      this.recepten.map((r) => `<option value="${esc(r.id)}" ${r.id === gekozen ? "selected" : ""}>${esc(r.naam)}${r.vega ? " 🌱" : ""}</option>`).join("");
   }
 
   _aanpasBlok(ds, planId, vorigeWens = "") {
     if (this.aanpas !== ds)
-      return `<button class="ai-btn" data-act="aanpasopen" data-datum="${ds}">✨ Aanpassen met Gemini</button>`;
+      return `<button class="ai-btn" data-act="aanpasopen" data-datum="${esc(ds)}">✨ Aanpassen met Gemini</button>`;
     return `<div class="aanpas">
       <label class="veld"><span>Wat wil je op ${esc(dagNaam(ds))}?</span>
         <input class="aanpas-wens" type="text" enterkeyhint="go" value="${esc(vorigeWens || "")}"
@@ -356,13 +356,13 @@ class EtenPanel extends HTMLElement {
       <div class="knoppen">
         <span class="vul"></span>
         <button class="sec-btn" data-act="aanpasdicht">Annuleren</button>
-        <button class="primary" data-act="aanpasdoe" data-datum="${ds}" ${planId ? `data-plan="${planId}"` : ""}>Doe voorstel</button>
+        <button class="primary" data-act="aanpasdoe" data-datum="${esc(ds)}" ${planId ? `data-plan="${planId}"` : ""}>Doe voorstel</button>
       </div>
     </div>`;
   }
 
   _conceptInfo(c) {
-    return `<details class="concept"><summary>✨ Nieuw recept${c.tijd ? ` · ${c.tijd} min` : ""} · ${(c.ingredienten || []).length} ingrediënten${c.vega ? " · 🌱" : ""}</summary>
+    return `<details class="concept"><summary>✨ Nieuw recept${c.tijd ? ` · ${esc(c.tijd)} min` : ""} · ${(c.ingredienten || []).length} ingrediënten${c.vega ? " · 🌱" : ""}</summary>
       <ul class="ingr">${(c.ingredienten || []).map((i) => {
         const p = i.product_id ? this.product(i.product_id) : null;
         return `<li><span>${esc(i.tekst)}</span>${i.basis ? `<small>in huis</small>` : p ? `<small>${esc(p.name)}</small>` : `<small class="warn">niet gekoppeld</small>`}</li>`;
@@ -383,17 +383,17 @@ class EtenPanel extends HTMLElement {
       ${s.reden ? `<p class="reden">${esc(s.reden)}</p>` : ""}
       ${s.concept ? this._conceptInfo(s.concept) : ""}
       <div class="knoppen">
-        <button class="sec-btn" data-act="sugweg" data-datum="${ds}">Weggooien</button>
-        <button class="sec-btn" data-act="aanpasopen" data-datum="${ds}" data-wens="${esc(s.wens || "")}">Ander voorstel</button>
+        <button class="sec-btn" data-act="sugweg" data-datum="${esc(ds)}">Weggooien</button>
+        <button class="sec-btn" data-act="aanpasopen" data-datum="${esc(ds)}" data-wens="${esc(s.wens || "")}">Ander voorstel</button>
         <span class="vul"></span>
-        <button class="primary" data-act="sugtoepassen" data-datum="${ds}">Toepassen</button>
+        <button class="primary" data-act="sugtoepassen" data-datum="${esc(ds)}">Toepassen</button>
       </div>
     </div>`;
   }
 
   _planForm(ds, p, ex) {
     const titel = p?.geen ? "" : p?.titel || ex?.titel || "";
-    return `<div class="vform" data-plan="${ds}">
+    return `<div class="vform" data-plan="${esc(ds)}">
       <label class="veld"><span>Gerecht</span>
         <select name="recept_id">${this._receptOpties(p?.recept_id)}</select></label>
       <label class="veld"><span>Titel (als er geen recept is)</span><input name="titel" value="${esc(titel)}"></label>
@@ -405,10 +405,10 @@ class EtenPanel extends HTMLElement {
       <label class="check"><input type="checkbox" name="boodschappen" ${p?.boodschappen !== false ? "checked" : ""}> Ingrediënten op de boodschappenlijst</label>
       <label class="check"><input type="checkbox" name="geen" ${p?.geen ? "checked" : ""}> Geen maaltijd (we koken niet)</label>
       <div class="knoppen">
-        ${p ? `<button class="wis" data-act="planweg" data-id="${p.id}">Verwijderen</button>` : ""}
+        ${p ? `<button class="wis" data-act="planweg" data-id="${esc(p.id)}">Verwijderen</button>` : ""}
         <span class="vul"></span>
         <button class="sec-btn" data-act="planannuleer">Annuleren</button>
-        <button class="primary" data-act="planopslaan" data-datum="${ds}" ${p ? `data-id="${p.id}"` : ""} ${ex && !p ? `data-uid="${esc(ex.uid || "")}"` : ""}>Opslaan</button>
+        <button class="primary" data-act="planopslaan" data-datum="${esc(ds)}" ${p ? `data-id="${esc(p.id)}"` : ""} ${ex && !p ? `data-uid="${esc(ex.uid || "")}"` : ""}>Opslaan</button>
       </div>
     </div>`;
   }
@@ -424,10 +424,10 @@ class EtenPanel extends HTMLElement {
       const samenvat = n
         ? personen.filter((x) => scores[x]).map((x) => `<span title="${esc(x)}: ${GEZICHT_TEKST[scores[x]]}">${esc(x.slice(0, 1))}${GEZICHT[scores[x]]}</span>`).join(" ")
         : "Nog niet beoordeeld";
-      return `<button class="beoordeelkop" data-act="beoordeelopen" data-id="${p.id}"><span>Hoe was het?</span><span class="sv">${samenvat}</span></button>`;
+      return `<button class="beoordeelkop" data-act="beoordeelopen" data-id="${esc(p.id)}"><span>Hoe was het?</span><span class="sv">${samenvat}</span></button>`;
     }
-    const knop = (x, s, icoon, tekst) => `<button class="duim ${scores[x] === s ? "on" : ""}" data-act="score" data-id="${p.id}" data-persoon="${esc(x)}"
-        data-score="${s}" aria-pressed="${scores[x] === s}" aria-label="${esc(x)}: ${tekst}" title="${tekst}">${icoon}</button>`;
+    const knop = (x, s, icoon, tekst) => `<button class="duim ${scores[x] === s ? "on" : ""}" data-act="score" data-id="${esc(p.id)}" data-persoon="${esc(x)}"
+        data-score="${esc(s)}" aria-pressed="${scores[x] === s}" aria-label="${esc(x)}: ${esc(tekst)}" title="${esc(tekst)}">${icoon}</button>`;
     return `<div class="beoordeel" role="group" aria-label="Hoe was het?">
       <div class="bkop"><b>Hoe was het?</b><button class="link" data-act="beoordeelopen" data-id="">Klaar</button></div>
       ${personen
@@ -454,7 +454,7 @@ class EtenPanel extends HTMLElement {
     return FB.filter((f) => soorten.includes(f[0]))
       .map(
         ([k, icoon, tekst]) => `<button class="fb ${groot ? "groot" : ""} ${aan[k] ? "on" : ""} fb-${k}" data-act="fb" data-rid="${esc(rid || "")}"
-          data-titel="${esc(titel || "")}" data-soort="${k}" aria-pressed="${!!aan[k]}" title="${tekst}">
+          data-titel="${esc(titel || "")}" data-soort="${esc(k)}" aria-pressed="${!!aan[k]}" title="${esc(tekst)}">
           <span aria-hidden="true">${icoon}</span><span class="fbt">${tekst}</span></button>`
       )
       .join("");
@@ -469,8 +469,8 @@ class EtenPanel extends HTMLElement {
     let html = `<button class="terug" data-act="terug">‹ Weekmenu</button>
       <h2 class="kop2">Weekmenu voorstellen</h2>
       <div class="rij3">
-        <label class="veld smal2"><span>Van</span><input type="date" data-pl="van" value="${pl.van}"></label>
-        <label class="veld smal2"><span>Tot en met</span><input type="date" data-pl="tot" value="${pl.tot}"></label>
+        <label class="veld smal2"><span>Van</span><input type="date" data-pl="van" value="${esc(pl.van)}"></label>
+        <label class="veld smal2"><span>Tot en met</span><input type="date" data-pl="tot" value="${esc(pl.tot)}"></label>
       </div>
       <label class="veld"><span>Wens voor deze periode (optioneel)</span>
         <input data-pl="wens" value="${esc(pl.wens || "")}" placeholder="Bijv. iets met vis, of veel groente"></label>
@@ -479,24 +479,24 @@ class EtenPanel extends HTMLElement {
     for (const d of pl.dagen) {
       const info = [d.gepland ? `al gepland: ${esc(d.gepland)}` : "", d.agenda ? `agenda: ${esc(d.agenda)}` : ""].filter(Boolean).join(" · ");
       html += `<li class="pdag ${d.aan ? "" : "uit"}">
-        <label class="pkop"><input type="checkbox" data-pd="aan" data-datum="${d.datum}" ${d.aan ? "checked" : ""}>
+        <label class="pkop"><input type="checkbox" data-pd="aan" data-datum="${esc(d.datum)}" ${d.aan ? "checked" : ""}>
           <span class="dn">${esc(dagNaam(d.datum))}</span><span class="dd">${esc(datumKort(d.datum))}</span>
           ${info ? `<small class="zacht">${info}</small>` : ""}</label>`;
       if (d.aan) {
         html += `<div class="segment" role="group" aria-label="Soort dag">${SOORT.map(
-          ([k, t]) => `<button class="${d.soort === k ? "on" : ""}" data-act="pdsoort" data-datum="${d.datum}" data-soort="${k}" aria-pressed="${d.soort === k}">${t}</button>`
+          ([k, t]) => `<button class="${d.soort === k ? "on" : ""}" data-act="pdsoort" data-datum="${esc(d.datum)}" data-soort="${esc(k)}" aria-pressed="${d.soort === k}">${t}</button>`
         ).join("")}</div>`;
         if (d.soort === "koken") {
           html += `<div class="chips-wrap">${personen
-            .map((n) => `<button class="pers ${d.aanwezig.includes(n) ? "on" : ""}" data-act="pdpers" data-datum="${d.datum}" data-naam="${esc(n)}"
+            .map((n) => `<button class="pers ${d.aanwezig.includes(n) ? "on" : ""}" data-act="pdpers" data-datum="${esc(d.datum)}" data-naam="${esc(n)}"
               aria-pressed="${d.aanwezig.includes(n)}">${d.aanwezig.includes(n) ? "✓ " : ""}${esc(n)}</button>`)
             .join("")}</div>
             <div class="rij3">
-              <label class="veld"><span>Kookt</span><input data-pd="kookt" data-datum="${d.datum}" value="${esc(d.kookt || "")}"></label>
-              <label class="veld smal"><span>Max min</span><input type="number" min="5" step="5" inputmode="numeric" data-pd="minuten" data-datum="${d.datum}" value="${esc(d.minuten || 45)}"></label>
-              <label class="veld smal"><span>Extra vriezer</span><input type="number" min="0" inputmode="numeric" data-pd="vriezer" data-datum="${d.datum}" value="${esc(d.vriezer || 0)}"></label>
+              <label class="veld"><span>Kookt</span><input data-pd="kookt" data-datum="${esc(d.datum)}" value="${esc(d.kookt || "")}"></label>
+              <label class="veld smal"><span>Max min</span><input type="number" min="5" step="5" inputmode="numeric" data-pd="minuten" data-datum="${esc(d.datum)}" value="${esc(d.minuten || 45)}"></label>
+              <label class="veld smal"><span>Extra vriezer</span><input type="number" min="0" inputmode="numeric" data-pd="vriezer" data-datum="${esc(d.datum)}" value="${esc(d.vriezer || 0)}"></label>
             </div>
-            <input class="pwens" data-pd="wens" data-datum="${d.datum}" value="${esc(d.wens || "")}" placeholder="Wens voor deze dag (optioneel)" aria-label="Wens voor ${esc(dagNaam(d.datum))}">
+            <input class="pwens" data-pd="wens" data-datum="${esc(d.datum)}" value="${esc(d.wens || "")}" placeholder="Wens voor deze dag (optioneel)" aria-label="Wens voor ${esc(dagNaam(d.datum))}">
             ${d.notitie ? `<p class="hint">Afspraak: ${esc(d.notitie)}</p>` : ""}`;
         } else if (d.notitie) html += `<p class="hint">${esc(d.notitie)}</p>`;
       }
@@ -566,8 +566,8 @@ class EtenPanel extends HTMLElement {
     const meta = [
       d.soort === "koken" && d.aanwezig?.length ? `👥 ${d.aanwezig.map(esc).join(", ")}` : "",
       d.soort === "koken" && d.kookt ? `kookt: ${esc(d.kookt)}` : "",
-      d.soort === "koken" ? `max ${d.minuten} min` : "",
-      d.soort === "koken" && d.porties ? `${d.porties} porties${d.vriezer ? ` (${d.vriezer} vriezer)` : ""}` : "",
+      d.soort === "koken" ? `max ${esc(d.minuten)} min` : "",
+      d.soort === "koken" && d.porties ? `${esc(d.porties)} porties${d.vriezer ? ` (${esc(d.vriezer)} vriezer)` : ""}` : "",
     ].filter(Boolean).join(" · ");
     let body = "";
     if (this.busy && this.bezigDag === ds) {
@@ -585,7 +585,7 @@ class EtenPanel extends HTMLElement {
       body = `<div class="opties">${d.opties.map((o, i) => this._optieKaart(d, o, i)).join("")}</div>`;
     }
     const nieuwOpen = this._optieWens === ds;
-    return `<section class="vdag ${d.overslaan ? "uit" : ""}" data-datum="${ds}">
+    return `<section class="vdag ${d.overslaan ? "uit" : ""}" data-datum="${esc(ds)}">
       <div class="dagkop"><span class="dn">${esc(dagNaam(ds))}</span><span class="dd">${esc(datumKort(ds))}</span></div>
       ${meta ? `<p class="vmeta">${meta}</p>` : ""}
       ${d.wens ? `<p class="hint">Wens: ${esc(d.wens)}</p>` : ""}
@@ -595,11 +595,11 @@ class EtenPanel extends HTMLElement {
           ? `<div class="aanpas"><label class="veld"><span>Wat wil je op ${esc(dagNaam(ds))}?</span>
                <input class="optie-wens" value="${esc(d.wens || "")}" placeholder="Bijv. iets met de airfryer, of soep"></label>
                <div class="knoppen"><span class="vul"></span><button class="sec-btn" data-act="optiewensdicht">Annuleren</button>
-               <button class="primary" data-act="optienieuw" data-datum="${ds}">3 nieuwe opties</button></div></div>`
+               <button class="primary" data-act="optienieuw" data-datum="${esc(ds)}">3 nieuwe opties</button></div></div>`
           : `<div class="knoppen klein">
-               ${d.overslaan ? "" : `<button class="sec-btn" data-act="optiewens" data-datum="${ds}">✨ Nieuwe opties</button>`}
-               ${d.soort === "koken" && !d.overslaan ? `<button class="sec-btn" data-act="vgeen" data-datum="${ds}" data-aan="${d.geen ? 0 : 1}">${d.geen ? "Toch koken" : "Geen maaltijd"}</button>` : ""}
-               <button class="link" data-act="voverslaan" data-datum="${ds}" data-aan="${d.overslaan ? 0 : 1}">${d.overslaan ? "Toch plannen" : "Niet plannen"}</button>
+               ${d.overslaan ? "" : `<button class="sec-btn" data-act="optiewens" data-datum="${esc(ds)}">✨ Nieuwe opties</button>`}
+               ${d.soort === "koken" && !d.overslaan ? `<button class="sec-btn" data-act="vgeen" data-datum="${esc(ds)}" data-aan="${d.geen ? 0 : 1}">${d.geen ? "Toch koken" : "Geen maaltijd"}</button>` : ""}
+               <button class="link" data-act="voverslaan" data-datum="${esc(ds)}" data-aan="${d.overslaan ? 0 : 1}">${d.overslaan ? "Toch plannen" : "Niet plannen"}</button>
              </div>`
       }
     </section>`;
@@ -617,12 +617,12 @@ class EtenPanel extends HTMLElement {
       ...(l.in_huis || []).slice(0, 4).map((x) => `<span class="lab huis">📦 ${esc(x)}</span>`),
     ].join("");
     return `<div class="optie ${gekozen ? "on" : ""} ${af ? "af" : ""}">
-      <button class="okies" data-act="kies" data-datum="${d.datum}" data-i="${i}" aria-pressed="${gekozen}" ${af ? "disabled" : ""}>
+      <button class="okies" data-act="kies" data-datum="${esc(d.datum)}" data-i="${esc(i)}" aria-pressed="${esc(gekozen)}" ${af ? "disabled" : ""}>
         <span class="radio" aria-hidden="true"></span>
         <span class="otekst">
           <span class="rol">${ricoon} ${esc(rtekst)}</span>
           <span class="t">${esc(o.titel)}</span>
-          <small>${[o.tijd ? `${o.tijd} min` : "", o.vega ? "🌱 vega" : ""].filter(Boolean).join(" · ")}</small>
+          <small>${[o.tijd ? `${esc(o.tijd)} min` : "", o.vega ? "🌱 vega" : ""].filter(Boolean).join(" · ")}</small>
           ${o.reden ? `<span class="reden">${esc(o.reden)}</span>` : ""}
           ${labels ? `<span class="labels">${labels}</span>` : ""}
         </span>
@@ -693,7 +693,7 @@ class EtenPanel extends HTMLElement {
         const heeftOpties = !!(this.d.dagopties || {})[d.datum];
         const icoon = p ? (p.geen ? "—" : "✓") : heeftOpties ? "✨" : { vriezer: "❄", anders: "🍽", niet: "—" }[d.soort] || "";
         const voorbij = d.datum < vandaag;
-        return `<button class="dpil ${d.datum === dp.sel ? "on" : ""} ${p ? "klaar" : ""} ${voorbij ? "voorbij" : ""}" data-act="dagkies" data-datum="${d.datum}"
+        return `<button class="dpil ${d.datum === dp.sel ? "on" : ""} ${p ? "klaar" : ""} ${voorbij ? "voorbij" : ""}" data-act="dagkies" data-datum="${esc(d.datum)}"
           aria-pressed="${d.datum === dp.sel}" aria-label="${esc(dagNaam(d.datum))} ${esc(datumKort(d.datum))}${p ? `: ${esc(p.titel)}` : ""}">
           <span class="dk">${esc(dagNaam(d.datum, "short"))}</span><b>${vanIso(d.datum).getDate()}</b><small>${icoon}</small></button>`;
       })
@@ -725,12 +725,12 @@ class EtenPanel extends HTMLElement {
     if (p && !res) {
       const r = p.recept_id ? this.recept(p.recept_id) : null;
       html += `<div class="dgepland"><span>Gepland: <b>${esc(p.titel)}</b>${p.op_lijst && p.lijst?.length ? ` <small class="zacht">· boodschappen staan op de lijst</small>` : ""}</span>
-        ${r ? `<button class="link" data-act="dagrecept" data-id="${r.id}">Recept</button>` : ""}
-        ${r && datum >= iso(new Date()) && p.boodschappen !== false ? `<button class="link" data-act="boodschappen" data-id="${p.id}">🛒 Boodschappen</button>` : ""}</div>
+        ${r ? `<button class="link" data-act="dagrecept" data-id="${esc(r.id)}">Recept</button>` : ""}
+        ${r && datum >= iso(new Date()) && p.boodschappen !== false ? `<button class="link" data-act="boodschappen" data-id="${esc(p.id)}">🛒 Boodschappen</button>` : ""}</div>
         <p class="hint">Kies hieronder iets anders om het te vervangen. Wat dit gerecht op de lijst zette, gaat er dan weer af.</p>`;
     }
     html += `<div class="segment" role="group" aria-label="Soort dag">${SOORT.map(
-      ([k, t]) => `<button class="${st.soort === k ? "on" : ""}" data-act="dagsoort" data-soort="${k}" aria-pressed="${st.soort === k}" ${bezig ? "disabled" : ""}>${t}</button>`
+      ([k, t]) => `<button class="${st.soort === k ? "on" : ""}" data-act="dagsoort" data-soort="${esc(k)}" aria-pressed="${st.soort === k}" ${bezig ? "disabled" : ""}>${t}</button>`
     ).join("")}</div>`;
     if (st.soort !== "koken") {
       const t = st.soort === "anders" && info.notitie ? info.notitie : { vriezer: "Uit de vriezer", anders: "Iemand anders kookt", niet: "Geen maaltijd" }[st.soort];
@@ -742,12 +742,12 @@ class EtenPanel extends HTMLElement {
         .join("")}</div></div>
         <div class="dblok"><span class="dlabel">Gemini let op</span><div class="chips-wrap">
           ${[["voorraad", "📦 Kijk naar de voorraad"], ["snel", "⚡ Lekker snel"], ["aanbieding", "🏷 In de aanbieding"]]
-            .map(([k, t]) => `<button class="tog ${f[k] ? "on" : ""}" data-act="dagtog" data-k="${k}" role="switch" aria-checked="${!!f[k]}">${f[k] ? "☑" : "☐"} ${t}</button>`)
+            .map(([k, t]) => `<button class="tog ${f[k] ? "on" : ""}" data-act="dagtog" data-k="${esc(k)}" role="switch" aria-checked="${!!f[k]}">${f[k] ? "☑" : "☐"} ${t}</button>`)
             .join("")}</div></div>
         <div class="dblok"><span class="dlabel">Recepten uit</span><div class="chips-wrap">
           ${this._dagBronnen().map(([k, t]) => {
             const aan = f.bronnen.includes(k);
-            return `<button class="tog bron ${aan ? "on" : ""}" data-act="dagbron" data-k="${esc(k)}" aria-pressed="${aan}">${aan ? "✓ " : ""}${esc(t)}</button>`;
+            return `<button class="tog bron ${aan ? "on" : ""}" data-act="dagbron" data-k="${esc(k)}" aria-pressed="${esc(aan)}">${aan ? "✓ " : ""}${esc(t)}</button>`;
           }).join("")}</div>
           ${f.bronnen.includes(BIB) ? "" : `<small class="zacht">Alleen nieuwe recepten van ${esc(f.bronnen.join(", "))} (plus wat je daarvan al bewaard hebt).</small>`}
         </div>
@@ -761,7 +761,7 @@ class EtenPanel extends HTMLElement {
         <p class="hint">Voorgesteld ${esc(String(opties.gemaakt || "").slice(11, 16))}${opties.duur ? ` · in ${opties.duur} s` : ""}. Met de knoppen leert Gemini wat jullie wel en niet lekker vinden.</p>`;
     }
     const volgende = this._dagVolgende(datum);
-    html += `<div class="knoppen">${volgende ? `<span class="vul"></span><button class="sec-btn" data-act="dagkies" data-datum="${volgende}" ${bezig ? "disabled" : ""}>Volgende dag: ${esc(dagNaam(volgende))} →</button>` : ""}</div>
+    html += `<div class="knoppen">${volgende ? `<span class="vul"></span><button class="sec-btn" data-act="dagkies" data-datum="${esc(volgende)}" ${bezig ? "disabled" : ""}>Volgende dag: ${esc(dagNaam(volgende))} →</button>` : ""}</div>
       </section>`;
     return html;
   }
@@ -786,20 +786,20 @@ class EtenPanel extends HTMLElement {
       ...(l.in_huis || []).slice(0, 4).map((x) => `<span class="lab huis">📦 ${esc(x)}</span>`),
     ].join("");
     const bekijk = o.recept_id
-      ? `<button class="link" data-act="dagrecept" data-id="${o.recept_id}">Recept bekijken</button>`
+      ? `<button class="link" data-act="dagrecept" data-id="${esc(o.recept_id)}">Recept bekijken</button>`
       : o.url ? `<a class="link" href="${esc(o.url)}" target="_blank" rel="noopener">Bekijk op de site ↗</a>` : "";
     return `<div class="optie dopt ${af ? "af" : ""}">
       <div class="otekst">
         <span class="rol">${o.soort === "link" ? "🌐" : "📚"} ${esc(o.bron || "")}${o.soort === "link" ? " · nieuw recept" : ""}</span>
         <span class="t">${esc(o.titel)}</span>
-        ${o.tijd || o.vega ? `<small>${[o.tijd ? `${o.tijd} min` : "", o.vega ? "🌱 vega" : ""].filter(Boolean).join(" · ")}</small>` : ""}
+        ${o.tijd || o.vega ? `<small>${[o.tijd ? `${esc(o.tijd)} min` : "", o.vega ? "🌱 vega" : ""].filter(Boolean).join(" · ")}</small>` : ""}
         ${o.reden ? `<span class="reden">${esc(o.reden)}</span>` : ""}
         ${labels ? `<span class="labels">${labels}</span>` : ""}
       </div>
       ${af ? `<p class="hint">Niet lekker: wordt niet meer voorgesteld.</p>` : ""}
       <div class="fbrij">${this._fbKnoppen(o.recept_id, o.titel)}</div>
       <div class="knoppen klein">${bekijk}<span class="vul"></span>
-        <button class="primary klein" data-act="daginplan" data-i="${i}" ${bezig || af ? "disabled" : ""}>Plan in</button></div>
+        <button class="primary klein" data-act="daginplan" data-i="${esc(i)}" ${bezig || af ? "disabled" : ""}>Plan in</button></div>
     </div>`;
   }
 
@@ -817,7 +817,7 @@ class EtenPanel extends HTMLElement {
       if (res.los?.length) html += `<p class="zacht">⚠ Niet gekoppeld aan Grocy (zelf toevoegen als het nodig is): ${res.los.map(esc).join(", ")}</p>`;
     }
     html += `<div class="knoppen klein">
-        ${res.recept_id ? `<button class="sec-btn" data-act="dagrecept" data-id="${res.recept_id}">Recept bekijken</button>` : ""}
+        ${res.recept_id ? `<button class="sec-btn" data-act="dagrecept" data-id="${esc(res.recept_id)}">Recept bekijken</button>` : ""}
         <button class="link" data-act="dagopnieuw">Toch iets anders kiezen</button></div></div>`;
     return html;
   }
@@ -969,12 +969,12 @@ class EtenPanel extends HTMLElement {
       const info = [r.basis ? "standaard in huis" : `nodig ${fmtNum(r.nodig)}`, r.in_huis ? `in huis ${fmtNum(r.in_huis)}` : "",
         r.op_lijst ? `al op lijst ${fmtNum(r.op_lijst)}` : ""].filter(Boolean).join(" · ");
       return `<li class="bnrij ${r.sel ? "" : "uit"}">
-        <label class="bnkies"><input type="checkbox" data-bn="${idx}" ${r.sel ? "checked" : ""}>
+        <label class="bnkies"><input type="checkbox" data-bn="${esc(idx)}" ${r.sel ? "checked" : ""}>
           <span class="txt"><span class="t">${esc(r.naam)}${r.actie ? ` <span class="lab actie">🏷 ${esc(r.actie)}</span>` : ""}</span>
           <small>${info} · voor ${r.voor.map(esc).join(", ")}</small></span></label>
-        <span class="stepper"><button data-act="bnstap" data-i="${idx}" data-n="-1" ${r.aantal <= 1 ? "disabled" : ""} aria-label="Minder ${esc(r.naam)}">−</button>
+        <span class="stepper"><button data-act="bnstap" data-i="${esc(idx)}" data-n="-1" ${r.aantal <= 1 ? "disabled" : ""} aria-label="Minder ${esc(r.naam)}">−</button>
           <span class="n">${fmtNum(r.aantal)}</span>
-          <button data-act="bnstap" data-i="${idx}" data-n="1" aria-label="Meer ${esc(r.naam)}">+</button></span>
+          <button data-act="bnstap" data-i="${esc(idx)}" data-n="1" aria-label="Meer ${esc(r.naam)}">+</button></span>
       </li>`;
     };
     const n = b.rijen.filter((r) => r.sel).length + b.los.filter((x) => x.sel).length;
@@ -990,7 +990,7 @@ class EtenPanel extends HTMLElement {
     }
     const klap = (titel, rijen, open, act) => rijen.length
       ? `<section class="genoeg ${open ? "open" : ""}">
-        <button class="kop" data-act="${act}" aria-expanded="${open}">${titel} <b>${rijen.length}</b></button>
+        <button class="kop" data-act="${esc(act)}" aria-expanded="${esc(open)}">${titel} <b>${esc(rijen.length)}</b></button>
         ${open ? `<ul class="bnlijst">${rijen.map(rij).join("")}</ul>` : ""}</section>`
       : "";
     html += klap("Al in huis of op de lijst", genoeg, b.genoegOpen, "genoeg");
@@ -1006,33 +1006,33 @@ class EtenPanel extends HTMLElement {
     const b = this.bn;
     const o = b.open && b.open.i === i ? b.open : null;
     const keuze = (lijst, gekozen, leeg) => `<option value="">${leeg}</option>` +
-      lijst.map((l) => `<option value="${l.id}" ${l.id === Number(gekozen) ? "selected" : ""}>${esc(l.name)}</option>`).join("");
+      lijst.map((l) => `<option value="${esc(l.id)}" ${l.id === Number(gekozen) ? "selected" : ""}>${esc(l.name)}</option>`).join("");
     let form = "";
     if (o?.soort === "zoek") {
       form = `<div class="bnform">
         <label class="veld"><span>Grocy-product</span><input class="bn-zoek" list="bn-producten" data-bnveld="zoek" value="${esc(o.zoek)}" placeholder="Typ om te zoeken" autocomplete="off"></label>
         <datalist id="bn-producten">${(this.d.producten || []).map((p) => `<option value="${esc(p.name)}"></option>`).join("")}</datalist>
-        <div class="knoppen klein"><button class="primary" data-act="bnkoppelzoek" data-i="${i}">Koppel</button>
+        <div class="knoppen klein"><button class="primary" data-act="bnkoppelzoek" data-i="${esc(i)}">Koppel</button>
           <button class="link" data-act="bndicht">Annuleren</button></div></div>`;
     } else if (o?.soort === "nieuw") {
       form = `<div class="bnform">
         <label class="veld"><span>Naam</span><input data-bnveld="naam" value="${esc(o.naam)}"></label>
         <label class="veld"><span>Vak (looproute)</span><select data-bnveld="group_id">${keuze(b.groepen, o.group_id, "— geen vak —")}</select></label>
         <label class="veld"><span>Winkel</span><select data-bnveld="winkel_id">${keuze(b.winkels, o.winkel_id, "— geen winkel —")}</select></label>
-        <div class="knoppen klein"><button class="primary" data-act="bnmaak" data-i="${i}">Aanmaken en koppelen</button>
+        <div class="knoppen klein"><button class="primary" data-act="bnmaak" data-i="${esc(i)}">Aanmaken en koppelen</button>
           <button class="link" data-act="bndicht">Annuleren</button></div></div>`;
     }
     return `<li class="bnrij bnlos">
       <span class="txt"><span class="t">${esc(x.tekst)}</span><small>voor ${esc(x.voor)}</small></span>
       <div class="knoppen klein">
-        ${x.voorstel ? `<button class="primary" data-act="bnvoorstel" data-i="${i}">Koppel aan ${esc(x.voorstel.naam)}</button>` : ""}
-        <button class="sec-btn" data-act="bnzoek" data-i="${i}">Zoek product</button>
-        <button class="sec-btn" data-act="bnnieuw" data-i="${i}">Nieuw product</button>
-        <button class="sec-btn" data-act="bnhuis" data-i="${i}">Altijd in huis</button>
+        ${x.voorstel ? `<button class="primary" data-act="bnvoorstel" data-i="${esc(i)}">Koppel aan ${esc(x.voorstel.naam)}</button>` : ""}
+        <button class="sec-btn" data-act="bnzoek" data-i="${esc(i)}">Zoek product</button>
+        <button class="sec-btn" data-act="bnnieuw" data-i="${esc(i)}">Nieuw product</button>
+        <button class="sec-btn" data-act="bnhuis" data-i="${esc(i)}">Altijd in huis</button>
       </div>
       ${form}
-      <div class="bntekst"><label class="check"><input type="checkbox" data-bnlos="${i}" ${x.sel ? "checked" : ""}> Als losse tekst op de lijst</label>
-        <select data-bnlijst="${i}" aria-label="Lijst">${b.lijsten.map((l) => `<option value="${l.id}" ${l.id === x.list_id ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></div>
+      <div class="bntekst"><label class="check"><input type="checkbox" data-bnlos="${esc(i)}" ${x.sel ? "checked" : ""}> Als losse tekst op de lijst</label>
+        <select data-bnlijst="${esc(i)}" aria-label="Lijst">${b.lijsten.map((l) => `<option value="${esc(l.id)}" ${l.id === x.list_id ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></div>
     </li>`;
   }
 
@@ -1137,8 +1137,8 @@ class EtenPanel extends HTMLElement {
     if (!lijst.length) return `<p class="leeg">Geen recepten gevonden.</p>`;
     return `<ul class="recepten">${lijst
       .map((r) => {
-        const meta = [r.tijd ? `${r.tijd} min` : "", r.vega ? "🌱 vega" : "", r.laatst ? `laatst ${datumKort(r.laatst)}` : ""].filter(Boolean).join(" · ");
-        return `<li><button class="rkaart" data-act="open" data-id="${r.id}">
+        const meta = [r.tijd ? `${esc(r.tijd)} min` : "", r.vega ? "🌱 vega" : "", r.laatst ? `laatst ${datumKort(r.laatst)}` : ""].filter(Boolean).join(" · ");
+        return `<li><button class="rkaart" data-act="open" data-id="${esc(r.id)}">
           <span class="t">${esc(r.naam)}</span>
           <span class="rmeta">${meta}${r.score ? `<span class="score" title="Gemiddeld ${fmtNum(r.score.gem)} van 5">${GEZICHT[Math.round(r.score.gem)]} ${fmtNum(r.score.gem)}</span>` : ""}${
             FB.filter((x) => this._fbVan(r.id, r.naam)[x[0]]).map((x) => `<span title="${x[2]}">${x[1]}</span>`).join("")}</span>
@@ -1165,7 +1165,7 @@ class EtenPanel extends HTMLElement {
     return `<button class="terug" data-act="terug">‹ Terug</button>
       <article class="recept">
         <h2>${esc(r.naam)}</h2>
-        <p class="rmeta">${[r.tijd ? `${r.tijd} min` : "", r.vega ? "🌱 vega" : "", ...(r.tags || [])].filter(Boolean).map(esc).join(" · ")}</p>
+        <p class="rmeta">${[r.tijd ? `${esc(r.tijd)} min` : "", r.vega ? "🌱 vega" : "", ...(r.tags || [])].filter(Boolean).map(esc).join(" · ")}</p>
         <p class="rmeta">${this._herkomstLabel(r)}${r.bron && /^https?:/i.test(r.bron) ? `<a class="bronlink" href="${esc(r.bron)}" target="_blank" rel="noopener">Origineel recept</a>` : ""}${r.vertaald_uit ? `<span>vertaald</span>` : ""}</p>
         ${this._variantInfo(r)}
         ${(r.kwaliteit || []).length ? `<div class="kwalblok" role="note"><b>Controleer dit recept</b><ul>${r.kwaliteit.map((k) => `<li>${esc(k)}</li>`).join("")}</ul></div>` : ""}
@@ -1175,12 +1175,12 @@ class EtenPanel extends HTMLElement {
         ${sc ? `<p class="scores">${Object.entries(sc.personen).map(([p, s]) => `<span>${esc(p)} ${GEZICHT[Math.round(s)]}</span>`).join("")}<small>${sc.keer}× gegeten</small></p>` : ""}
         <div class="fbrij">${this._fbKnoppen(r.id, r.naam, undefined, true)}</div>
         <div class="knoppen">
-          <button class="primary groot" data-act="koken" data-id="${r.id}">Start koken</button>
-          <button class="sec-btn" data-act="bewerk" data-id="${r.id}">Bewerken</button>
-          <button class="sec-btn" data-act="raanpas" data-id="${r.id}">✨ Aanpassen met Gemini</button>
+          <button class="primary groot" data-act="koken" data-id="${esc(r.id)}">Start koken</button>
+          <button class="sec-btn" data-act="bewerk" data-id="${esc(r.id)}">Bewerken</button>
+          <button class="sec-btn" data-act="raanpas" data-id="${esc(r.id)}">✨ Aanpassen met Gemini</button>
         </div>
         ${this.raanpas?.id === r.id ? this._aanpasKaart(r) : ""}
-        ${r.vorige ? `<p class="hint">Dit recept is aangepast${r.aanpassing ? ` (“${esc(r.aanpassing)}”)` : ""}. <button class="link" data-act="aanpasongedaan" data-id="${r.id}">Ongedaan maken: terug naar de vorige versie</button></p>` : ""}
+        ${r.vorige ? `<p class="hint">Dit recept is aangepast${r.aanpassing ? ` (“${esc(r.aanpassing)}”)` : ""}. <button class="link" data-act="aanpasongedaan" data-id="${esc(r.id)}">Ongedaan maken: terug naar de vorige versie</button></p>` : ""}
         <div class="porties"><span>Porties</span>
           <span class="stepper"><button data-act="porties" data-n="-1" aria-label="Minder porties">−</button><span class="n">${fmtNum(porties)}</span>
           <button data-act="porties" data-n="1" aria-label="Meer porties">+</button></span></div>
@@ -1205,9 +1205,9 @@ class EtenPanel extends HTMLElement {
     if (!r.variant_van && !varianten.length) return "";
     return `<p class="rmeta varianten">${
       r.variant_van
-        ? `✨ Variant van ${van ? `<button class="link" data-act="open" data-id="${van.id}">${esc(van.naam)}</button>` : esc(r.variant_van_naam || "een ander recept")}${r.aanpassing ? ` · “${esc(r.aanpassing)}”` : ""}`
+        ? `✨ Variant van ${van ? `<button class="link" data-act="open" data-id="${esc(van.id)}">${esc(van.naam)}</button>` : esc(r.variant_van_naam || "een ander recept")}${r.aanpassing ? ` · “${esc(r.aanpassing)}”` : ""}`
         : ""
-    }${varianten.length ? `Varianten: ${varianten.map((x) => `<button class="link" data-act="open" data-id="${x.id}">${esc(x.naam)}</button>`).join(" · ")}` : ""}</p>`;
+    }${varianten.length ? `Varianten: ${varianten.map((x) => `<button class="link" data-act="open" data-id="${esc(x.id)}">${esc(x.naam)}</button>`).join(" · ")}` : ""}</p>`;
   }
 
   _herkomstKoppelen(r) {
@@ -1216,8 +1216,8 @@ class EtenPanel extends HTMLElement {
       <p class="hint">Weet je waar dit recept vandaan komt? Koppel het aan een bron, of zoek of het recept in je bronnen staat.</p>
       <div class="knoppen klein">
         ${bronnen.length ? `<select id="rbron" aria-label="Bron">${bronnen.map((b) => `<option>${esc(b.naam)}</option>`).join("")}</select>
-        <button class="sec-btn" data-act="rbronzet" data-id="${r.id}">Koppel aan bron</button>` : ""}
-        <button class="sec-btn" data-act="reigen" data-id="${r.id}">Het is een eigen recept</button>
+        <button class="sec-btn" data-act="rbronzet" data-id="${esc(r.id)}">Koppel aan bron</button>` : ""}
+        <button class="sec-btn" data-act="reigen" data-id="${esc(r.id)}">Het is een eigen recept</button>
         <button class="sec-btn" data-act="ontdek" data-vraag="${esc(r.naam)}">🔎 Zoek in mijn bronnen</button>
       </div></details>`;
   }
@@ -1231,7 +1231,7 @@ class EtenPanel extends HTMLElement {
       <label class="veld"><span>Wat moet er anders?</span>
         <textarea class="raanpas-wens" rows="3" placeholder="bijv. maak het vegetarisch en gebruik wat meer kruiden">${esc(w)}</textarea></label>
       <div class="knoppen">
-        <button class="primary" data-act="raanpasdoe" data-id="${r.id}">Laat Gemini aanpassen</button>
+        <button class="primary" data-act="raanpasdoe" data-id="${esc(r.id)}">Laat Gemini aanpassen</button>
         <button class="sec-btn" data-act="raanpasdicht">Annuleren</button>
       </div></section>`;
   }
@@ -1261,10 +1261,10 @@ class EtenPanel extends HTMLElement {
         <ol class="stappen">${(nieuw.stappen || []).map((st, i) => `<li class="${v.stappen_nieuw?.[i] ? "nw" : ""}">${esc(st)}</li>`).join("")}</ol></details>
       ${(p.kwaliteit || []).length ? `<div class="kwalblok" role="note"><b>Let op</b><ul>${p.kwaliteit.map((k) => `<li>${esc(k)}</li>`).join("")}</ul></div>` : ""}
       <div class="knoppen">
-        <button class="primary" data-act="aanpastoe" data-id="${r.id}" data-modus="variant">Opslaan als variant</button>
-        <button class="sec-btn" data-act="aanpastoe" data-id="${r.id}" data-modus="vervang">Origineel vervangen</button>
-        <button class="sec-btn" data-act="raanpasnogmaals" data-id="${r.id}">Opnieuw, met andere wens</button>
-        <button class="wis" data-act="aanpasweg" data-id="${r.id}">Weggooien</button>
+        <button class="primary" data-act="aanpastoe" data-id="${esc(r.id)}" data-modus="variant">Opslaan als variant</button>
+        <button class="sec-btn" data-act="aanpastoe" data-id="${esc(r.id)}" data-modus="vervang">Origineel vervangen</button>
+        <button class="sec-btn" data-act="raanpasnogmaals" data-id="${esc(r.id)}">Opnieuw, met andere wens</button>
+        <button class="wis" data-act="aanpasweg" data-id="${esc(r.id)}">Weggooien</button>
       </div></section>`;
   }
 
@@ -1277,15 +1277,15 @@ class EtenPanel extends HTMLElement {
       const inf = info[b.naam] || { recepten: 0 };
       const adres = b.type === "website" ? `<a href="https://${esc(b.domein + (b.pad || ""))}" target="_blank" rel="noopener">${esc(b.domein + (b.pad || ""))}</a>` : "";
       if (this.bronEdit === i)
-        return `<div class="kaart bron" data-i="${i}">
+        return `<div class="kaart bron" data-i="${esc(i)}">
           <label class="veld"><span>Naam</span><input class="be-naam" value="${esc(b.naam)}"></label>
           ${b.type === "website" ? `<label class="veld"><span>Adres (eventueel met pad)</span><input class="be-adres" value="${esc(b.domein + (b.pad || ""))}" inputmode="url"></label>` : ""}
           <label class="veld"><span>Notitie</span><input class="be-notitie" value="${esc(b.notitie || "")}" placeholder="bijv. boek uit de bibliotheek"></label>
-          <div class="knoppen"><button class="primary" data-act="bronopslaan" data-i="${i}">Opslaan</button>
+          <div class="knoppen"><button class="primary" data-act="bronopslaan" data-i="${esc(i)}">Opslaan</button>
             <button class="sec-btn" data-act="bronbewerkdicht">Annuleren</button></div></div>`;
       return `<div class="kaart bron ${b.aan === false ? "uit" : ""}">
         <div class="bronkop"><b>${esc(b.naam)}</b><span class="typebadge">${esc(BRON_TYPE[b.type] || b.type)}</span><span class="vul"></span>
-          <label class="check klein" title="Uit: deze bron doet niet mee bij Ontdek"><input type="checkbox" data-bronaan="${i}" ${b.aan === false ? "" : "checked"}> aan</label></div>
+          <label class="check klein" title="Uit: deze bron doet niet mee bij Ontdek"><input type="checkbox" data-bronaan="${esc(i)}" ${b.aan === false ? "" : "checked"}> aan</label></div>
         ${adres ? `<p class="rmeta">${adres}</p>` : ""}
         <p class="rmeta"><span>${inf.recepten} ${inf.recepten === 1 ? "recept" : "recepten"} bewaard</span>${inf.score ? `<span class="score">${GEZICHT[Math.round(inf.score)]} gem. ${fmtNum(inf.score)}</span>` : ""}${
           inf.wel ? `<span>👍 ${inf.wel}</span>` : ""}${inf.niet ? `<span>👎 ${inf.niet}</span>` : ""}</p>
@@ -1293,9 +1293,9 @@ class EtenPanel extends HTMLElement {
         ${b.notitie ? `<p class="hint">${esc(b.notitie)}</p>` : ""}
         <div class="knoppen klein">
           ${b.type === "website" ? `<button class="sec-btn" data-act="ontdek" data-bron="${esc(b.naam)}">🔎 Zoek recepten</button>` : `<button class="sec-btn" data-act="nieuw" data-bron="${esc(b.naam)}">📷 Recept uit foto</button>`}
-          <button class="sec-btn" data-act="bronbewerk" data-i="${i}">Bewerken</button>
+          <button class="sec-btn" data-act="bronbewerk" data-i="${esc(i)}">Bewerken</button>
           <span class="vul"></span>
-          <button class="wis klein" data-act="bronweg" data-i="${i}">Verwijderen</button>
+          <button class="wis klein" data-act="bronweg" data-i="${esc(i)}">Verwijderen</button>
         </div></div>`;
     };
     const c = n.check;
@@ -1306,7 +1306,7 @@ class EtenPanel extends HTMLElement {
       <section class="kaart" aria-label="Bron toevoegen">
         <h3>Bron toevoegen</h3>
         <label class="veld"><span>Soort</span>
-          <select id="bn-type">${Object.entries(BRON_TYPE).map(([k, t]) => `<option value="${k}" ${n.type === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+          <select id="bn-type">${Object.entries(BRON_TYPE).map(([k, t]) => `<option value="${esc(k)}" ${n.type === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         ${n.type === "website" ? `
           <label class="veld"><span>Adres van de site (of van een deel ervan)</span>
             <input id="bn-url" type="url" inputmode="url" placeholder="https://…" value="${esc(n.url)}"></label>
@@ -1365,7 +1365,7 @@ class EtenPanel extends HTMLElement {
             <div class="knoppen klein">
               <a class="sec-btn" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Bekijk ${esc(x.titel)} op de site">↗ Bekijk</a>
               ${x.toegevoegd ? `<button class="sec-btn" data-act="open" data-id="${esc(x.toegevoegd)}">✓ Toegevoegd · open</button>`
-                : x.fout ? "" : `<button class="primary klein" data-act="ontvoeg" data-i="${i}">Toevoegen</button>`}
+                : x.fout ? "" : `<button class="primary klein" data-act="ontvoeg" data-i="${esc(i)}">Toevoegen</button>`}
             </div></li>`
             )
             .join("")}</ul>${o.nota ? `<p class="hint">${esc(o.nota)}</p>` : ""}`
@@ -1427,7 +1427,7 @@ class EtenPanel extends HTMLElement {
         <div class="ingrrijen">${rijen
           .map((i, n) => {
             const p = i.product_id ? this.product(i.product_id) : null;
-            return `<div class="irij" data-n="${n}">
+            return `<div class="irij" data-n="${esc(n)}">
               <input class="itekst" placeholder="bijv. 2 uien" value="${esc(i.tekst)}" aria-label="Ingrediënt">
               <input class="iprod" list="producten" placeholder="Grocy-product" value="${esc(p ? p.name : "")}" aria-label="Grocy-product">
               <input class="iaantal" type="number" min="0" step="0.5" inputmode="decimal" value="${esc(i.aantal ?? 1)}" aria-label="Aantal">
@@ -1442,10 +1442,10 @@ class EtenPanel extends HTMLElement {
         <label class="veld"><span>Bron (link)</span><input name="bron" value="${esc(r.bron || "")}"></label>
         <label class="check"><input type="checkbox" name="eigen" ${r.eigen ? "checked" : ""}> Eigen recept (van onszelf, hoeft niet van een bron te komen)</label>
         <div class="knoppen">
-          ${id ? `<button class="wis" data-act="receptweg" data-id="${id}">Verwijderen</button>` : ""}
-          ${id ? `<button class="sec-btn" data-act="koppel" data-id="${id}" title="Laat de AI de ingrediënten aan Grocy-producten koppelen">Automatisch koppelen</button>` : ""}
+          ${id ? `<button class="wis" data-act="receptweg" data-id="${esc(id)}">Verwijderen</button>` : ""}
+          ${id ? `<button class="sec-btn" data-act="koppel" data-id="${esc(id)}" title="Laat de AI de ingrediënten aan Grocy-producten koppelen">Automatisch koppelen</button>` : ""}
           <span class="vul"></span>
-          <button class="primary" data-act="receptopslaan" data-id="${id || ""}">Opslaan</button>
+          <button class="primary" data-act="receptopslaan" data-id="${esc(id || "")}">Opslaan</button>
         </div>
       </form>`;
   }
@@ -1514,25 +1514,25 @@ class EtenPanel extends HTMLElement {
     const e = (this.inst ||= JSON.parse(JSON.stringify(i)));
     const vandaagMa = iso(maandag(new Date()));
     const dagVinkjes = (pad, dagen) =>
-      `<span class="dagvink">${KORT.map((k, n) => `<label><input type="checkbox" data-pad="${pad}" data-dag="${n}" ${(dagen || []).includes(n) ? "checked" : ""}>${k}</label>`).join("")}</span>`;
+      `<span class="dagvink">${KORT.map((k, n) => `<label><input type="checkbox" data-pad="${esc(pad)}" data-dag="${esc(n)}" ${(dagen || []).includes(n) ? "checked" : ""}>${k}</label>`).join("")}</span>`;
     const persoon = (p, n) => {
       const pat = p.patroon || { soort: "altijd" };
       const weekA = !pat.anker || Math.round((vanIso(vandaagMa) - vanIso(pat.anker)) / 604800000) % 2 === 0;
       return `<div class="kaart pkaart">
         <div class="rij3">
-          <label class="veld"><span>Naam</span><input data-pad="profielen.${n}.naam" value="${esc(p.naam)}"></label>
-          <label class="check"><input type="checkbox" data-pad="profielen.${n}.kind" ${p.kind ? "checked" : ""}> Kind (halve portie)</label>
+          <label class="veld"><span>Naam</span><input data-pad="profielen.${esc(n)}.naam" value="${esc(p.naam)}"></label>
+          <label class="check"><input type="checkbox" data-pad="profielen.${esc(n)}.kind" ${p.kind ? "checked" : ""}> Kind (halve portie)</label>
         </div>
         <div class="rij3">
-          <label class="veld"><span>Dieet</span><input data-pad="profielen.${n}.dieet" value="${esc(p.dieet || "")}" placeholder="bijv. vegetarisch"></label>
-          <label class="veld"><span>Allergie (altijd vermijden)</span><input data-pad="profielen.${n}.allergie" value="${esc(p.allergie || "")}"></label>
+          <label class="veld"><span>Dieet</span><input data-pad="profielen.${esc(n)}.dieet" value="${esc(p.dieet || "")}" placeholder="bijv. vegetarisch"></label>
+          <label class="veld"><span>Allergie (altijd vermijden)</span><input data-pad="profielen.${esc(n)}.allergie" value="${esc(p.allergie || "")}"></label>
         </div>
         <div class="rij3">
-          <label class="veld"><span>Eet niet</span><input data-pad="profielen.${n}.niet_eten" value="${esc(p.niet_eten || "")}" placeholder="bijv. champignons, pittig"></label>
-          <label class="veld"><span>Lievelingskost</span><input data-pad="profielen.${n}.lievelingskost" value="${esc(p.lievelingskost || "")}"></label>
+          <label class="veld"><span>Eet niet</span><input data-pad="profielen.${esc(n)}.niet_eten" value="${esc(p.niet_eten || "")}" placeholder="bijv. champignons, pittig"></label>
+          <label class="veld"><span>Lievelingskost</span><input data-pad="profielen.${esc(n)}.lievelingskost" value="${esc(p.lievelingskost || "")}"></label>
         </div>
         <label class="veld"><span>Eet mee</span>
-          <select data-pad="profielen.${n}.patroon.soort">
+          <select data-pad="profielen.${esc(n)}.patroon.soort">
             <option value="altijd" ${pat.soort === "altijd" ? "selected" : ""}>Altijd</option>
             <option value="dagen" ${pat.soort === "dagen" ? "selected" : ""}>Op vaste dagen</option>
             <option value="omdeweek" ${pat.soort === "omdeweek" ? "selected" : ""}>Om de week verschillend</option>
@@ -1544,11 +1544,11 @@ class EtenPanel extends HTMLElement {
                  <div><small>Week A</small>${dagVinkjes(`profielen.${n}.patroon.dagen`, pat.dagen)}</div>
                  <div><small>Week B</small>${dagVinkjes(`profielen.${n}.patroon.dagen_b`, pat.dagen_b)}</div>
                  <label class="veld"><span>Deze week (week ${weekNr(new Date())}) is</span>
-                   <select data-anker="${n}"><option value="A" ${weekA ? "selected" : ""}>week A</option><option value="B" ${weekA ? "" : "selected"}>week B</option></select></label>
+                   <select data-anker="${esc(n)}"><option value="A" ${weekA ? "selected" : ""}>week A</option><option value="B" ${weekA ? "" : "selected"}>week B</option></select></label>
                </div>`
             : ""
         }
-        <div class="knoppen"><span class="vul"></span><button class="wis klein" data-act="persweg" data-i="${n}" aria-label="${esc(p.naam)} verwijderen">Verwijderen</button></div>
+        <div class="knoppen"><span class="vul"></span><button class="wis klein" data-act="persweg" data-i="${esc(n)}" aria-label="${esc(p.naam)} verwijderen">Verwijderen</button></div>
       </div>`;
     };
     const wd = e.weekdagen || [];
@@ -1566,11 +1566,11 @@ class EtenPanel extends HTMLElement {
           .map(
             (w, n) => `<div class="wdrij">
               <b class="wdnaam">${KORT[n]}</b>
-              <select data-pad="weekdagen.${n}.soort" aria-label="Soort dag ${KORT[n]}">${SOORT.map(([k, t]) => `<option value="${k}" ${w.soort === k ? "selected" : ""}>${t}</option>`).join("")}</select>
-              <input data-pad="weekdagen.${n}.kookt" value="${esc(w.kookt || "")}" placeholder="Kookt" aria-label="Wie kookt op ${KORT[n]}">
-              <input type="number" min="5" step="5" data-pad="weekdagen.${n}.minuten" value="${esc(w.minuten || 45)}" aria-label="Max minuten ${KORT[n]}" title="Max minuten">
-              <input type="number" min="0" data-pad="weekdagen.${n}.vriezer" value="${esc(w.vriezer || 0)}" aria-label="Extra porties vriezer ${KORT[n]}" title="Extra porties voor de vriezer">
-              <input class="wdnotitie" data-pad="weekdagen.${n}.notitie" value="${esc(w.notitie || "")}" placeholder="Afspraak, bijv. iets makkelijks" aria-label="Afspraak ${KORT[n]}">
+              <select data-pad="weekdagen.${esc(n)}.soort" aria-label="Soort dag ${KORT[n]}">${SOORT.map(([k, t]) => `<option value="${esc(k)}" ${w.soort === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+              <input data-pad="weekdagen.${esc(n)}.kookt" value="${esc(w.kookt || "")}" placeholder="Kookt" aria-label="Wie kookt op ${KORT[n]}">
+              <input type="number" min="5" step="5" data-pad="weekdagen.${esc(n)}.minuten" value="${esc(w.minuten || 45)}" aria-label="Max minuten ${KORT[n]}" title="Max minuten">
+              <input type="number" min="0" data-pad="weekdagen.${esc(n)}.vriezer" value="${esc(w.vriezer || 0)}" aria-label="Extra porties vriezer ${KORT[n]}" title="Extra porties voor de vriezer">
+              <input class="wdnotitie" data-pad="weekdagen.${esc(n)}.notitie" value="${esc(w.notitie || "")}" placeholder="Afspraak, bijv. iets makkelijks" aria-label="Afspraak ${KORT[n]}">
             </div>`
           )
           .join("")}

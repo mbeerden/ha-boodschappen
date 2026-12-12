@@ -377,6 +377,11 @@ def recept_compact(r: dict, gem: dict | None, laatst: str | None) -> dict:
     return out
 
 
+def veilig_id(v: Any) -> str | None:
+    """Een id van buiten mag alleen letters, cijfers, - en _ bevatten: het komt in de HTML van het scherm terecht."""
+    return v if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", v) else None
+
+
 def schoon_recept(r: dict, bestaand: dict | None = None) -> dict:
     """Valideer/normaliseer een recept (van AI, import of editor)."""
     def num(v: Any, d: float | None = None) -> float | None:
@@ -401,7 +406,7 @@ def schoon_recept(r: dict, bestaand: dict | None = None) -> dict:
     stappen = [str(s).strip() for s in (r.get("stappen") or []) if str(s).strip()]
     uit = dict(bestaand or {})
     uit.update({
-        "id": (bestaand or {}).get("id") or r.get("id") or nieuw_id(),
+        "id": (bestaand or {}).get("id") or veilig_id(r.get("id")) or nieuw_id(),
         "naam": str(r.get("naam") or (bestaand or {}).get("naam") or "Naamloos").strip(),
         "porties": int(num(r.get("porties"), 4) or 4),
         "tijd": int(num(r.get("tijd"), 0) or 0) or None,
